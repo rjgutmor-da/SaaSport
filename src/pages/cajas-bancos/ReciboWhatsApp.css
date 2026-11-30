@@ -1,0 +1,192 @@
+.recibo-whatsapp-exportacion {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  pointer-events: none;
+}
+
+.recibo-whatsapp {
+  box-sizing: border-box;
+  width: 360px;
+  overflow: hidden;
+  border: 1px solid #2d2d2d;
+  border-radius: 12px;
+  background: #1a1a1a;
+  color: #e5e2e1;
+  font-family: 'Inter', 'Segoe UI', sans-serif;
+  line-height: 1.4;
+}
+
+.recibo-whatsapp__contenido {
+  padding: 20px 24px 18px;
+}
+
+.recibo-whatsapp__cabecera {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #2d2d2d;
+}
+
+.recibo-whatsapp__cabecera h1 {
+  grid-column: 2;
+  margin: 0;
+  color: #ff6b35;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 20px;
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+
+.recibo-whatsapp__logo {
+  grid-column: 3;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+
+.recibo-whatsapp__logo img,
+.recibo-whatsapp__logo span {
+  width: 100%;
+  height: 100%;
+}
+
+.recibo-whatsapp__logo img {
+  object-fit: contain;
+}
+
+.recibo-whatsapp__logo span {
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 107, 53, 0.1);
+  color: #ff6b35;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.recibo-whatsapp__etiqueta {
+  margin: 0;
+  color: #b5b5b5;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.recibo-whatsapp__alumno {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+
+.recibo-whatsapp__total {
+  margin-top: 16px;
+  padding: 12px 12px 14px;
+  border: 1px solid #282828;
+  border-radius: 12px;
+  background: #121212;
+  text-align: center;
+}
+
+.recibo-whatsapp__monto {
+  margin: 4px 0 0;
+  color: #ff6b35;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 44px;
+  white-space: nowrap;
+}
+
+.recibo-whatsapp__monto span {
+  margin-right: 6px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.recibo-whatsapp__conceptos {
+  margin-top: 18px;
+}
+
+.recibo-whatsapp__conceptos ul {
+  display: grid;
+  row-gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recibo-whatsapp__conceptos li {
+  display: grid;
+  grid-template-columns: 5px minmax(0, 1fr) max-content;
+  column-gap: 10px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.recibo-whatsapp__punto {
+  width: 5px;
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: #ff6b35;
+}
+
+.recibo-whatsapp__importe {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.recibo-whatsapp__datos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px dashed #343434;
+}
+
+.recibo-whatsapp__valor {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.recibo-whatsapp__transaccion {
+  text-align: right;
+}
+
+.recibo-whatsapp__pie {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 24px;
+  border-top: 1px solid #282828;
+  background: #0a0a0a;
+  color: #a2a9b5;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.15em;
+  white-space: nowrap;
+}
+
+.recibo-whatsapp__pie img {
+  width: 12px;
+  height: 12px;
+  object-fit: contain;
+}

@@ -27,6 +27,7 @@ import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { useCajasBancos, useMovimientos, useCxpEntidades, cargarDetalleMovimiento, type CursorMovimientos, type MovimientoFinanciero, type RangoFecha } from '../../hooks/useFinanzas';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import './ReciboWhatsApp.css';
 
 const fmtMonto = (n: number) =>
   n.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -491,9 +492,9 @@ const CajasBancos: React.FC = () => {
           throw new Error('No se pudo encontrar el contenedor del recibo.');
         }
 
-        // 1. Generar PNG para el portapapeles (los navegadores requieren PNG para copiar de forma nativa)
-        const pngBlob = await toBlob(element, { 
-          type: 'image/png', 
+        // Al capturar la tarjeta, su borde redondeado deja transparentes las esquinas del PNG.
+        const pngBlob = await toBlob(element, {
+          type: 'image/png',
           cacheBust: true,
           style: {
             transform: 'scale(1)',
@@ -622,6 +623,8 @@ const CajasBancos: React.FC = () => {
       setCargandoNotaCxc(false);
     }
   };
+
+  const montoRecibo = movimientoParaRecibo ? fmtMonto(movimientoParaRecibo.debe) : '';
 
   return (
     <main className="main-content cxc-main">
@@ -1725,301 +1728,113 @@ const CajasBancos: React.FC = () => {
         />
       )}
 
-      {/* Recibo Virtual Oculto para exportar a JPEG/PNG */}
+      {/* Recibo oculto para exportar a PNG */}
       {movimientoParaRecibo && (
-        <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', zIndex: -1000, pointerEvents: 'none' }}>
-          <div 
-            ref={refRecibo}
-            style={{
-              width: '360px',
-              height: '480px',
-              backgroundColor: '#1A1A1A',
-              color: '#e5e2e1',
-              fontFamily: '"Inter", sans-serif',
-              padding: '24px',
-              borderRadius: '12px',
-              border: '1px solid #2D2D2D',
-              display: 'flex',
-              flexDirection: 'column',
-              boxSizing: 'border-box',
-              position: 'relative',
-              overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
-            }}
-          >
-            {/* Logo de la Escuela o Placeholder */}
-            <div style={{
-              position: 'absolute',
-              top: '24px',
-              right: '24px',
-              zIndex: 20,
-              width: '48px',
-              height: '48px',
-              borderRadius: '6px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              overflow: 'hidden'
-            }}>
-              {escuelaInfo?.logo_url ? (
-                <img 
-                  src={escuelaInfo.logo_url} 
-                  alt="Logo" 
-                  crossOrigin="anonymous" 
-                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                  onError={(e) => {
-                    (e.target as HTMLElement).style.display = 'none';
-                  }}
-                />
-              ) : (
-                <div style={{
-                  width: '100%',
-                  height: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: 'rgba(255, 107, 53, 0.1)',
-                  borderRadius: '6px'
-                }}>
-                  <span style={{ 
-                    color: '#ff6b35', 
-                    fontSize: '18px', 
-                    fontWeight: 'bold', 
-                    fontFamily: '"Inter", sans-serif' 
-                  }}>
-                    {escuelaInfo?.nombre ? escuelaInfo.nombre.charAt(0).toUpperCase() : 'S'}
-                  </span>
+        <div className="recibo-whatsapp-exportacion" aria-hidden="true">
+          <div ref={refRecibo} className="recibo-whatsapp">
+            <div className="recibo-whatsapp__contenido">
+              <div className="recibo-whatsapp__cabecera">
+                <h1>RECIBO</h1>
+                <div className="recibo-whatsapp__logo">
+                  {escuelaInfo?.logo_url ? (
+                    <img
+                      src={escuelaInfo.logo_url}
+                      alt="Logo"
+                      crossOrigin="anonymous"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    />
+                  ) : (
+                    <span>{escuelaInfo?.nombre?.charAt(0).toUpperCase() || 'S'}</span>
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
 
-            {/* Contenido principal */}
-            <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
               <div>
-                {/* Header */}
-                <div style={{ paddingTop: '24px', paddingBottom: '16px', textAlign: 'center' }}>
-                  <h1 style={{
-                    color: '#ff6b35',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '14px',
-                    fontWeight: 'bold',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.2em',
-                    margin: 0,
-                    textShadow: '0 0 20px rgba(255, 107, 53, 0.5), 0 0 40px rgba(255, 107, 53, 0.3)'
-                  }}>
-                    RECIBO
-                  </h1>
-                </div>
-
-                <div style={{ height: '1px', width: '100%', backgroundColor: '#2D2D2D', marginBottom: '16px' }} />
-
-                {/* Info Alumno */}
-                <div style={{ marginBottom: '16px' }}>
-                  <p style={{
-                    color: '#A0A0A0',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '10px',
-                    fontWeight: '600',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.15em',
-                    margin: '0 0 4px 0'
-                  }}>
-                    ALUMNO
-                  </p>
-                  <p style={{
-                    color: '#e5e2e1',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '18px',
-                    fontWeight: 'bold',
-                    margin: 0
-                  }}>
-                    {movimientoParaRecibo.cliente || '—'}
-                  </p>
-                </div>
-
-                {/* Caja de Monto Total */}
-                <div style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  margin: '8px 0 16px 0',
-                  padding: '16px',
-                  backgroundColor: '#121212',
-                  borderRadius: '12px',
-                  border: '1px solid rgba(255, 255, 255, 0.05)',
-                  position: 'relative',
-                  overflow: 'hidden'
-                }}>
-                  <p style={{
-                    color: '#A0A0A0',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '10px',
-                    fontWeight: '600',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.15em',
-                    margin: '0 0 4px 0',
-                    zIndex: 10
-                  }}>
-                    TOTAL RECIBIDO
-                  </p>
-                  <div style={{ display: 'flex', alignItems: 'baseline', zIndex: 10 }}>
-                    <span style={{ fontSize: '16px', color: '#ff6b35', fontWeight: 'bold', marginRight: '4px', fontFamily: '"Inter", sans-serif' }}>{simboloMoneda()}</span>
-                    <h2 style={{
-                      color: '#ff6b35',
-                      fontFamily: '"Inter", sans-serif',
-                      fontSize: '40px',
-                      fontWeight: '900',
-                      margin: 0,
-                      lineHeight: 1,
-                      textShadow: '0 0 20px rgba(255, 107, 53, 0.5)'
-                    }}>
-                      {fmtMonto(movimientoParaRecibo.debe)}
-                    </h2>
-                  </div>
-                </div>
-
-                {/* Conceptos Amortizados */}
-                <div style={{ marginTop: '16px' }}>
-                  <p style={{
-                    color: '#A0A0A0',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '10px',
-                    fontWeight: '600',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.15em',
-                    margin: '0 0 12px 0'
-                  }}>
-                    CONCEPTOS AMORTIZADOS
-                  </p>
-                  <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    {movimientoParaRecibo.detalles_cxc && movimientoParaRecibo.detalles_cxc.length > 0 ? (
-                      movimientoParaRecibo.detalles_cxc.map((det: any, idx: number) => {
-                        let nombreConcepto = det.catalogo_items?.nombre || 'Concepto';
-                        const nombreLower = nombreConcepto.toLowerCase();
-                        
-                        const tieneCicloDetalle = Boolean(det.ciclo_inicio && det.ciclo_fin);
-                        const tieneCicloNota = Boolean(det.ciclo_nota_inicio && det.ciclo_nota_fin);
-                        const cicloInicioDetalle = tieneCicloDetalle ? det.ciclo_inicio : tieneCicloNota ? det.ciclo_nota_inicio : !movimientoParaRecibo.is_grouped ? movimientoParaRecibo.ciclo_inicio : null;
-                        const cicloFinDetalle = tieneCicloDetalle ? det.ciclo_fin : tieneCicloNota ? det.ciclo_nota_fin : !movimientoParaRecibo.is_grouped ? movimientoParaRecibo.ciclo_fin : null;
-                        const cicloFormateado = nombreLower.includes('mensualidad')
-                          ? formatCicloWhatsApp(cicloInicioDetalle, cicloFinDetalle)
-                          : null;
-
-                        if (nombreLower.includes('mensualidad') && cicloFormateado) {
-                          nombreConcepto = `${nombreConcepto} (${cicloFormateado})`;
-                        } else if (nombreLower.includes('mensualidad') && det.detalle_extra?.trim() && /\d/.test(det.detalle_extra) && /\b(?:a|al)\b/i.test(det.detalle_extra)) {
-                          nombreConcepto = `${nombreConcepto} (${det.detalle_extra.trim()})`;
-                        } else if (nombreLower.includes('mensualidad') && Array.isArray(det.periodo_meses) && det.periodo_meses.length > 0) {
-                          nombreConcepto = `${nombreConcepto} - ${det.periodo_meses.join(', ')}`;
-                        } else if (nombreLower.includes('torneo') && det.detalle_extra && det.detalle_extra.trim()) {
-                          nombreConcepto = `${nombreConcepto} - ${det.detalle_extra.trim()}`;
-                        }
-
-                        const totalLinea = (det.cantidad || 1) * (det.precio_unitario || 0);
-                        return (
-                          <li key={idx} style={{ display: 'flex', flexDirection: 'column', gap: '2px', width: '100%' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                <div style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#ff6b35' }} />
-                                <span style={{ color: '#e5e2e1', fontFamily: '"Inter", sans-serif', fontSize: '13px' }}>
-                                  {nombreConcepto}
-                                </span>
-                              </div>
-                              <span style={{ color: '#e5e2e1', fontFamily: '"Inter", sans-serif', fontSize: '13px', fontWeight: '500' }}>
-                                {fmtMonto(totalLinea)}
-                              </span>
-                            </div>
-                          </li>
-                        );
-                      })
-                    ) : (
-                      (() => {
-                        const descLower = (movimientoParaRecibo.descripcion || '').toLowerCase();
-                        const cicloFormateadoDesc = descLower.includes('mensualidad')
-                          ? formatCicloWhatsApp(movimientoParaRecibo.ciclo_inicio, movimientoParaRecibo.ciclo_fin)
-                          : null;
-
-                        return (
-                          <li style={{ display: 'flex', flexDirection: 'column', gap: '2px', width: '100%' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                <div style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#ff6b35' }} />
-                                <span style={{ color: '#e5e2e1', fontFamily: '"Inter", sans-serif', fontSize: '13px' }}>
-                                  {cicloFormateadoDesc
-                                    ? `${movimientoParaRecibo.descripcion || 'Mensualidad'} (${cicloFormateadoDesc})`
-                                    : movimientoParaRecibo.descripcion || 'Cobro registrado'}
-                                </span>
-                              </div>
-                              <span style={{ color: '#e5e2e1', fontFamily: '"Inter", sans-serif', fontSize: '13px', fontWeight: '500' }}>
-                                {fmtMonto(movimientoParaRecibo.debe)}
-                              </span>
-                            </div>
-                          </li>
-                        );
-                      })()
-                    )}
-                  </ul>
-                </div>
+                <p className="recibo-whatsapp__etiqueta">ALUMNO</p>
+                <p className="recibo-whatsapp__alumno">{movimientoParaRecibo.cliente || '—'}</p>
               </div>
 
-              {/* Footer y Datos de Pago */}
-              <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-                {/* Datos de Pago */}
-                <div style={{
-                  borderTop: '1px dashed #2D2D2D',
-                  paddingTop: '12px',
-                  paddingBottom: '16px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-end',
-                  color: '#A0A0A0',
-                  fontFamily: '"Inter", sans-serif',
-                  fontSize: '10px'
-                }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                    <span style={{ opacity: 0.6, fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>FECHA DE PAGO</span>
-                    <span style={{ color: '#e5e2e1', fontSize: '12px', fontWeight: '500' }}>
-                      {formatFecha(movimientoParaRecibo.fecha)}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', textAlign: 'right' }}>
-                    <span style={{ opacity: 0.6, fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>NRO TRANSACCIÓN</span>
-                    <span style={{ color: '#e5e2e1', fontSize: '12px', fontFamily: 'monospace' }}>
-                      #{movimientoParaRecibo.nro_transaccion ? movimientoParaRecibo.nro_transaccion.trim() : movimientoParaRecibo.id.substring(0, 8).toUpperCase()}
-                    </span>
-                  </div>
-                </div>
+              <div className="recibo-whatsapp__total">
+                <p className="recibo-whatsapp__etiqueta">TOTAL RECIBIDO</p>
+                <p className="recibo-whatsapp__monto" style={{ fontSize: Math.min(36, 380 / montoRecibo.length) }}>
+                  <span>{simboloMoneda()}</span>{montoRecibo}
+                </p>
+              </div>
 
-                {/* Barra Negra de Footer (GENERADO POR SAASPORT) */}
-                <div style={{
-                  backgroundColor: '#000000',
-                  margin: '0 -24px -24px -24px',
-                  padding: '10px 24px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  borderTop: '1px solid #222222'
-                }}>
-                  <img 
-                    src="/favicon.ico" 
-                    alt="Favicon" 
-                    style={{ width: '12px', height: '12px', objectFit: 'contain' }}
-                  />
-                  <span style={{
-                    color: '#64748B',
-                    fontFamily: '"Inter", sans-serif',
-                    fontSize: '9px',
-                    fontWeight: 'bold',
-                    letterSpacing: '0.15em',
-                    textTransform: 'uppercase'
-                  }}>
-                    GENERADO POR SAASPORT
-                  </span>
+              <div className="recibo-whatsapp__conceptos">
+                <p className="recibo-whatsapp__etiqueta">CONCEPTOS AMORTIZADOS</p>
+                <ul>
+                  {movimientoParaRecibo.detalles_cxc && movimientoParaRecibo.detalles_cxc.length > 0 ? (
+                    movimientoParaRecibo.detalles_cxc.map((det: any, idx: number) => {
+                      let nombreConcepto = det.catalogo_items?.nombre || 'Concepto';
+                      const nombreLower = nombreConcepto.toLowerCase();
+
+                      const tieneCicloDetalle = Boolean(det.ciclo_inicio && det.ciclo_fin);
+                      const tieneCicloNota = Boolean(det.ciclo_nota_inicio && det.ciclo_nota_fin);
+                      const cicloInicioDetalle = tieneCicloDetalle ? det.ciclo_inicio : tieneCicloNota ? det.ciclo_nota_inicio : !movimientoParaRecibo.is_grouped ? movimientoParaRecibo.ciclo_inicio : null;
+                      const cicloFinDetalle = tieneCicloDetalle ? det.ciclo_fin : tieneCicloNota ? det.ciclo_nota_fin : !movimientoParaRecibo.is_grouped ? movimientoParaRecibo.ciclo_fin : null;
+                      const cicloFormateado = nombreLower.includes('mensualidad')
+                        ? formatCicloWhatsApp(cicloInicioDetalle, cicloFinDetalle)
+                        : null;
+
+                      if (nombreLower.includes('mensualidad') && cicloFormateado) {
+                        nombreConcepto = `${nombreConcepto} (${cicloFormateado})`;
+                      } else if (nombreLower.includes('mensualidad') && det.detalle_extra?.trim() && /\d/.test(det.detalle_extra) && /\b(?:a|al)\b/i.test(det.detalle_extra)) {
+                        nombreConcepto = `${nombreConcepto} (${det.detalle_extra.trim()})`;
+                      } else if (nombreLower.includes('mensualidad') && Array.isArray(det.periodo_meses) && det.periodo_meses.length > 0) {
+                        nombreConcepto = `${nombreConcepto} - ${det.periodo_meses.join(', ')}`;
+                      } else if (nombreLower.includes('torneo') && det.detalle_extra && det.detalle_extra.trim()) {
+                        nombreConcepto = `${nombreConcepto} - ${det.detalle_extra.trim()}`;
+                      }
+
+                      const totalLinea = (det.cantidad || 1) * (det.precio_unitario || 0);
+                      return (
+                        <li key={idx}>
+                          <span className="recibo-whatsapp__punto" />
+                          <span>{nombreConcepto}</span>
+                          <span className="recibo-whatsapp__importe">{fmtMonto(totalLinea)}</span>
+                        </li>
+                      );
+                    })
+                  ) : (
+                    (() => {
+                      const descLower = (movimientoParaRecibo.descripcion || '').toLowerCase();
+                      const cicloFormateadoDesc = descLower.includes('mensualidad')
+                        ? formatCicloWhatsApp(movimientoParaRecibo.ciclo_inicio, movimientoParaRecibo.ciclo_fin)
+                        : null;
+
+                      return (
+                        <li>
+                          <span className="recibo-whatsapp__punto" />
+                          <span>
+                            {cicloFormateadoDesc
+                              ? `${movimientoParaRecibo.descripcion || 'Mensualidad'} (${cicloFormateadoDesc})`
+                              : movimientoParaRecibo.descripcion || 'Cobro registrado'}
+                          </span>
+                          <span className="recibo-whatsapp__importe">{fmtMonto(movimientoParaRecibo.debe)}</span>
+                        </li>
+                      );
+                    })()
+                  )}
+                </ul>
+              </div>
+
+              <div className="recibo-whatsapp__datos">
+                <div>
+                  <p className="recibo-whatsapp__etiqueta">FECHA DE PAGO</p>
+                  <p className="recibo-whatsapp__valor">{formatFecha(movimientoParaRecibo.fecha)}</p>
+                </div>
+                <div className="recibo-whatsapp__transaccion">
+                  <p className="recibo-whatsapp__etiqueta">NRO TRANSACCIÓN</p>
+                  <p className="recibo-whatsapp__valor">
+                    #{movimientoParaRecibo.nro_transaccion ? movimientoParaRecibo.nro_transaccion.trim() : movimientoParaRecibo.id.substring(0, 8).toUpperCase()}
+                  </p>
                 </div>
               </div>
+            </div>
+            <div className="recibo-whatsapp__pie">
+              <img src="/favicon.ico" alt="" />
+              <span>GENERADO POR SAASPORT</span>
             </div>
           </div>
         </div>
