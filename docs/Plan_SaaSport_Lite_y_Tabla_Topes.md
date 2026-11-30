@@ -81,22 +81,29 @@
    - **Al inscribir alumno nuevo en SaaSport:** si tiene `mensualidad > 0`, abre inmediatamente el modal **`Nota de Cargo` (`NotaServicios`)** rellenado con la mensualidad de ingreso listo para guardar (y cobrar si se desea); si el administrador cierra sin guardar, el borrador permanece en `Mensualidades Por Aprobar` como respaldo. Si la mensualidad es `0` o vacía (becado), no se abre la Nota de Cargo.
    - **Al archivar un alumno:** si tiene deuda pendiente en CxC, muestra advertencia informando el monto (aclarando que sigue cobrable en `CxC → Archivados`), libera el cupo activo y elimina automáticamente cualquier borrador automático aún no aprobado.
 
-### Fase 3: Modo `SaaSport Lite`, Bloqueos Comerciales y Transición a `SaaSport`
-> *(Decisiones alineadas el 2026-11-27)*
+### Fase 3: Modo `SaaSport Lite`, Recorte Limpio por Plan y Transición a `SaaSport`
+> *(Decisiones alineadas el 2026-11-30)*
 
 1. **Bloqueo de planes `Solo AsiSport`:**
-   - Si la escuela tiene contratado únicamente el plan `AsiSport` (`incluye_saasport_lite = false` e `incluye_saasport_full = false`), se bloquea por completo la entrada a SaaSport redirigiendo a AsiSport *(la migración del Panel de Escuela hacia AsiSport se abordará más adelante)*.
+   - Si la escuela tiene contratado únicamente el plan `AsiSport` (`incluye_saasport_lite = false` e `incluye_saasport_full = false`), se muestra una pantalla de acceso restringido informando que el plan contratado es exclusivo de cancha, con botón directo **`Ir a AsiSport →`** y opción de cerrar sesión *(la migración del Panel de Escuela hacia AsiSport se abordará más adelante)*.
 
-2. **Las 3 secciones principales de `SaaSport Lite` y sus módulos auxiliares:**
-   - Secciones operativas base: **`Cuentas por Cobrar`**, **`Alumnos`** y **`Caja y Bancos`**.
-   - **`Caja y Bancos` en `SaaSport Lite`:**
-     - Se crean por defecto únicamente 2 cajas fijas: **`Efectivo`** y **`Bancos`** (en Lite no se pueden crear nuevas cajas ni editar/cambiar sus nombres; al subir a *SaaSport normal* se desbloquea editarlas, renombrarlas y crear más cuentas conservando todo el historial).
-     - Dentro de `Caja y Bancos` en Lite solo se permite **ver movimientos de cobros CxC** y hacer **Transferencias (`Efectivo ↔ Bancos`)**; quedan bloqueados `Ingreso Directo`, `Egresos` (`Pago CxP` y `Gasto Directo`) y `Nueva Caja`.
-   - **`Mensualidades Por Aprobar` y `Cuentas` en `SaaSport Lite`:**
-     - `Mensualidades Por Aprobar` permanece habilitado.
-     - `Cuentas` permanece habilitado pero recortado exclusivamente a **conceptos de ingreso/servicio**, bloqueando *Inventario con stock* y *conceptos de Gasto*.
+2. **Filosofía general de Interfaz (PC y Celular):**
+   - **Sin candados ni elementos atenuados:** todo módulo, botón, columna o filtro no incluido en el plan contratado se **oculta por completo** tanto en PC como en Celular, y sus rutas se protegen redirigiendo a `/`.
 
-3. **Patrón Comercial de Candado (`🔒`) en PC vs Celular:**
-   - **En PC:** los módulos exclusivos de *SaaSport normal* (`Cuentas por Pagar`, `Estadísticas`, `Inventario`, `Grupos y Horarios`, `Egresos/Nueva Caja`) se muestran atenuados con candado `🔒` y aviso *"Disponible en Plan SaaSport"*. De igual forma, cuando el plan no incluye *AsiSport*, el botón `AsiSport`, `Fotos de Asistencia` y el `Cobro según asistencias` se muestran con candado `🔒` *"Disponible al sumar AsiSport"*.
-   - **En Celular:** los módulos no incluidos en el plan se ocultan por completo para mantener limpia la navegación móvil.
+3. **Cajas precargadas (`Efectivo` y `Banca`) y `Caja y Bancos`:**
+   - **Precarga universal:** todas las escuelas nuevas (en todos los planes) se crean automáticamente con 2 cuentas por defecto: **`Efectivo`** (`caja_chica`, predeterminada) y **`Banca`** (`cuenta_bancaria`), editables en todos los planes excepto en `SaaSport Lite`.
+   - **En `SaaSport Lite` (interfaz):**
+     - Las 2 cajas (`Efectivo` y `Banca`) no son editables ni renombrables y se oculta `Nueva Caja`; al subir a *SaaSport normal* se desbloquea editarlas y crear más cuentas conservando todo el historial.
+     - Se ocultan por completo **`Ingreso Directo`**, **`Egresos`** (`Pago CxP` y `Gasto Directo`) y **`Nueva Caja`** tanto en PC como en Celular.
+     - Permanecen activos **Cobro a Alumno (CxC)**, **Transferencia (`Efectivo ↔ Banca`)**, consulta de movimientos, recibos WhatsApp, copia a Excel y conciliación.
+
+4. **`Cuentas`, Notas CxC y Tabla/Filtros de `Cuentas por Cobrar`:**
+   - **`Mensualidades Por Aprobar`** permanece habilitado en `SaaSport Lite`.
+   - **`Cuentas` en `SaaSport Lite`:** se ocultan las categorías `Producto` y `Gasto`, los tipos `Egreso`/`Ambos`, la columna `Costo`, la columna `Inventario` y el módulo inferior `<InventarioProductos />` (dejando solo conceptos de servicio/ingreso y Torneos).
+   - **Notas de Cargo (`NotaServicios` y `ModalNotaMasiva`) en `SaaSport Lite`:** ofrecen solo conceptos de servicio (excluyendo productos). El botón **`Anticipo`** dentro de la ficha del alumno se mantiene habilitado.
+   - **Tabla y filtros de `Cuentas por Cobrar`:** sin *AsiSport* se ocultan las 2 columnas de asistencias y el filtro `Entrenador`; en *SaaSport Lite* se ocultan también los filtros `Grupo` y `Horario`.
+
+5. **`Panel de Escuela`, `Grupos y Horarios`, `Gestión Anual` y `Usuarios`:**
+   - Sin *AsiSport*: se ocultan el botón `AsiSport` del menú lateral, la tarjeta estadística `Entrenadores`, `Fotos Asistencia`, la opción de facturación **`Según asistencia`**, los roles de cancha (`Entrenador`, `Entrenador de Arqueros`, `Médico`) en `Usuarios`, y el campo/columna `Profesor titular` en `Grupos y Horarios` y `Gestión Anual`.
+   - En `SaaSport Lite`: se ocultan por completo `Grupos y Horarios` y `Gestión Anual` (y se protegen sus rutas).
    - **Panel de Escuela (`TarjetaPlanCupos.tsx`):** ya implementado con desglose de plan, barra de cupos y alertas de margen/exceso.

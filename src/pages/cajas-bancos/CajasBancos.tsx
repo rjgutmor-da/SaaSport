@@ -22,6 +22,8 @@ import { formatFecha, formatCicloWhatsApp } from '../../lib/dateUtils';
 import { can } from '../../config/roles';
 
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { useCajasBancos, useMovimientos, useCxpEntidades, cargarDetalleMovimiento, type CursorMovimientos, type MovimientoFinanciero, type RangoFecha } from '../../hooks/useFinanzas';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -104,6 +106,9 @@ const obtenerRangoFechas = (
 
 const CajasBancos: React.FC = () => {
   const { esSuperAdmin, escuelaId, puedeEliminar, perfil } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteCajasCompletas = capsPlan.permiteCajasCompletas;
   const queryClient = useQueryClient();
 
   // Puede conciliar: permiso centralizado de roles.
@@ -341,6 +346,9 @@ const CajasBancos: React.FC = () => {
 
 
   const toggleForm = (type: 'ingreso' | 'salida' | 'transferencia' | 'nueva_caja') => {
+    if (!permiteCajasCompletas && type !== 'transferencia') {
+      return;
+    }
     if (activeForm === type) {
       handleCerrarModal();
       return;
@@ -642,7 +650,7 @@ const CajasBancos: React.FC = () => {
                   onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFiltroCuenta(c.id); } }}
                   onClick={() => setFiltroCuenta(c.id)}
                   onDoubleClick={() => {
-                    if (esSuperAdmin) {
+                    if (esSuperAdmin && permiteCajasCompletas) {
                       setCajaAEditar(c);
                       setActiveForm('nueva_caja');
                     }
@@ -686,30 +694,46 @@ const CajasBancos: React.FC = () => {
             })}
           </div>
 
-          {/* Botones de acción: Ingresos, Egresos, Transferencia */}
+          {/* Botones de acción en móvil: adaptados al plan */}
           <div style={{ display: 'flex', gap: '0.5rem', width: '100%' }}>
-            <button
-              onClick={() => toggleForm('ingreso')}
-              style={{
-                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
-                padding: '0.6rem 0.5rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.75rem',
-                background: 'rgba(16, 185, 129, 0.1)', color: '#10b981',
-                border: '1px solid rgba(16, 185, 129, 0.3)', cursor: 'pointer'
-              }}
-            >
-              <ArrowDownRight size={14} /> Ingresos
-            </button>
-            <button
-              onClick={() => toggleForm('salida')}
-              style={{
-                flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
-                padding: '0.6rem 0.5rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.75rem',
-                background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444',
-                border: '1px solid rgba(239, 68, 68, 0.3)', cursor: 'pointer'
-              }}
-            >
-              <ArrowUpRight size={14} /> Egresos
-            </button>
+            {permiteCajasCompletas ? (
+              <>
+                <button
+                  onClick={() => toggleForm('ingreso')}
+                  style={{
+                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
+                    padding: '0.6rem 0.5rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.75rem',
+                    background: 'rgba(16, 185, 129, 0.1)', color: '#10b981',
+                    border: '1px solid rgba(16, 185, 129, 0.3)', cursor: 'pointer'
+                  }}
+                >
+                  <ArrowDownRight size={14} /> Ingresos
+                </button>
+                <button
+                  onClick={() => toggleForm('salida')}
+                  style={{
+                    flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
+                    padding: '0.6rem 0.5rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.75rem',
+                    background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444',
+                    border: '1px solid rgba(239, 68, 68, 0.3)', cursor: 'pointer'
+                  }}
+                >
+                  <ArrowUpRight size={14} /> Egresos
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={() => setShowCobro(true)}
+                style={{
+                  flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem',
+                  padding: '0.6rem 0.5rem', borderRadius: '10px', fontWeight: 700, fontSize: '0.75rem',
+                  background: 'rgba(16, 185, 129, 0.1)', color: '#10b981',
+                  border: '1px solid rgba(16, 185, 129, 0.3)', cursor: 'pointer'
+                }}
+              >
+                <ArrowDownRight size={14} /> Cobro CxC
+              </button>
+            )}
             <button
               onClick={() => toggleForm('transferencia')}
               style={{
@@ -922,47 +946,66 @@ const CajasBancos: React.FC = () => {
                 )}
               </div>
               <div className="cxc-header-acciones">
-                {/* Dropdown unificado para Ingresos (Cobro e Ingreso Directo) */}
-                <DropdownAcciones
-                  label="Ingresos"
-                  icon={<ArrowDownRight size={16} />}
-                  tooltip="Opciones de ingreso de dinero"
-                  opciones={[
-                    {
-                      label: "Cobro a Alumno (CxC)",
-                      descripcion: "Registrar cobro de mensualidad o deuda",
-                      icon: <ArrowDownRight size={16} />,
-                      onClick: () => setShowCobro(true)
-                    },
-                    {
-                      label: "Ingreso Directo",
-                      descripcion: "Registrar otro tipo de ingreso a caja",
-                      icon: <ArrowDownRight size={16} />,
-                      onClick: () => toggleForm('ingreso')
-                    }
-                  ]}
-                />
+                {/* Ingresos: en SaaSport completo despliega Cobro e Ingreso Directo; en Lite abre directo Cobro CxC */}
+                {permiteCajasCompletas ? (
+                  <DropdownAcciones
+                    label="Ingresos"
+                    icon={<ArrowDownRight size={16} />}
+                    tooltip="Opciones de ingreso de dinero"
+                    opciones={[
+                      {
+                        label: "Cobro a Alumno (CxC)",
+                        descripcion: "Registrar cobro de mensualidad o deuda",
+                        icon: <ArrowDownRight size={16} />,
+                        onClick: () => setShowCobro(true)
+                      },
+                      {
+                        label: "Ingreso Directo",
+                        descripcion: "Registrar otro tipo de ingreso a caja",
+                        icon: <ArrowDownRight size={16} />,
+                        onClick: () => toggleForm('ingreso')
+                      }
+                    ]}
+                  />
+                ) : (
+                  <button
+                    className="cxc-accion-btn"
+                    onClick={() => setShowCobro(true)}
+                    title="Registrar cobro de mensualidad o deuda de alumno"
+                    style={{
+                      fontWeight: 700, padding: '0.5rem 1rem',
+                      background: '#E5E7EB',
+                      color: '#000',
+                      border: 'none',
+                      borderRadius: '8px', boxShadow: '0 2px 4px rgba(0,0,0,0.1)'
+                    }}
+                  >
+                    <ArrowDownRight size={16} /> Cobro a Alumno
+                  </button>
+                )}
 
-                {/* Dropdown unificado para Egresos (Pago y Gasto Directo) */}
-                <DropdownAcciones
-                  label="Egresos"
-                  icon={<ArrowUpRight size={16} />}
-                  tooltip="Opciones de egreso de dinero"
-                  opciones={[
-                    {
-                      label: "Pago a Proveedor (CxP)",
-                      descripcion: "Registrar pago de cuenta por pagar",
-                      icon: <ArrowUpRight size={16} />,
-                      onClick: () => setShowPago(true)
-                    },
-                    {
-                      label: "Gasto Directo",
-                      descripcion: "Registrar egreso o gasto inmediato",
-                      icon: <ArrowUpRight size={16} />,
-                      onClick: () => toggleForm('salida')
-                    }
-                  ]}
-                />
+                {/* Dropdown unificado para Egresos (oculto en SaaSport Lite) */}
+                {permiteCajasCompletas && (
+                  <DropdownAcciones
+                    label="Egresos"
+                    icon={<ArrowUpRight size={16} />}
+                    tooltip="Opciones de egreso de dinero"
+                    opciones={[
+                      {
+                        label: "Pago a Proveedor (CxP)",
+                        descripcion: "Registrar pago de cuenta por pagar",
+                        icon: <ArrowUpRight size={16} />,
+                        onClick: () => setShowPago(true)
+                      },
+                      {
+                        label: "Gasto Directo",
+                        descripcion: "Registrar egreso o gasto inmediato",
+                        icon: <ArrowUpRight size={16} />,
+                        onClick: () => toggleForm('salida')
+                      }
+                    ]}
+                  />
+                )}
 
                 {/* 5. Transferencia */}
                 <button 
@@ -980,8 +1023,8 @@ const CajasBancos: React.FC = () => {
                   <ArrowRightLeft size={16} /> {activeForm === 'transferencia' ? 'Cerrar Transf.' : 'Transferencia'}
                 </button>
 
-                {/* 6. Nueva Caja */}
-                {!isMobile && (
+                {/* 6. Nueva Caja (oculto en SaaSport Lite) */}
+                {!isMobile && permiteCajasCompletas && (
                   <button 
                     className="cxc-accion-btn" 
                     onClick={() => toggleForm('nueva_caja')} 
@@ -1155,7 +1198,7 @@ const CajasBancos: React.FC = () => {
                       onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFiltroCuenta(c.id); } }}
                       onClick={() => setFiltroCuenta(c.id)}
                       onDoubleClick={() => {
-                        if (esSuperAdmin) {
+                        if (esSuperAdmin && permiteCajasCompletas) {
                           setCajaAEditar(c);
                           setActiveForm('nueva_caja');
                         }
@@ -1597,19 +1640,21 @@ const CajasBancos: React.FC = () => {
       )}
 
       {/* Modales */}
-      <ModalMovimientoDirecto
-        visible={activeForm === 'ingreso' || activeForm === 'salida'}
-        tipo={activeForm === 'ingreso' ? 'ingreso' : 'salida'}
-        isDirty={formDirty}
-        cajas={cajas}
-        onCerrar={handleCerrarModal}
-        setFormDirty={setFormDirty}
-        onCreado={() => {
-          setActiveForm(null);
-          setFormDirty(false);
-          manejarActualizacion();
-        }}
-      />
+      {permiteCajasCompletas && (
+        <ModalMovimientoDirecto
+          visible={activeForm === 'ingreso' || activeForm === 'salida'}
+          tipo={activeForm === 'ingreso' ? 'ingreso' : 'salida'}
+          isDirty={formDirty}
+          cajas={cajas}
+          onCerrar={handleCerrarModal}
+          setFormDirty={setFormDirty}
+          onCreado={() => {
+            setActiveForm(null);
+            setFormDirty(false);
+            manejarActualizacion();
+          }}
+        />
+      )}
       
       <ModalTransferencia 
         visible={activeForm === 'transferencia'} 
@@ -1623,16 +1668,18 @@ const CajasBancos: React.FC = () => {
         }} 
       />
 
-      <ModalNuevaCaja
-        visible={activeForm === 'nueva_caja'}
-        onCerrar={() => { setActiveForm(null); setCajaAEditar(null); }}
-        onCreado={() => {
-          setActiveForm(null);
-          setCajaAEditar(null);
-          manejarActualizacion();
-        }}
-        cajaAEditar={cajaAEditar}
-      />
+      {permiteCajasCompletas && (
+        <ModalNuevaCaja
+          visible={activeForm === 'nueva_caja'}
+          onCerrar={() => { setActiveForm(null); setCajaAEditar(null); }}
+          onCreado={() => {
+            setActiveForm(null);
+            setCajaAEditar(null);
+            manejarActualizacion();
+          }}
+          cajaAEditar={cajaAEditar}
+        />
+      )}
 
       {/* Modal: Editar movimiento existente */}
       <ModalEditarMovimiento

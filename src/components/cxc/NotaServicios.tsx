@@ -23,6 +23,8 @@ import {
   formatearMesesConAnio,
 } from '../../lib/dateUtils';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { useConfiguracionFacturacion } from '../../hooks/useConfiguracionFacturacion';
 import { esObservacionAnticipoAutomatica } from '../../lib/cxcUtils';
 import { validarAperturaInventario, obtenerSaldosPorSucursal } from '../../lib/inventario';
@@ -148,6 +150,9 @@ const NotaServicios: React.FC<NotaServiciosProps> = ({
   visible, onCerrar, onCreada, alumnoPreseleccionado, cxcEditar, esAnticipo = false, modoInicial
 }) => {
   const { perfil, escuelaId } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteProductos = capsPlan.permiteInventario;
   const configuracionFacturacion = useConfiguracionFacturacion(escuelaId, visible);
   const [alumnos, setAlumnos] = useState<{ id: string; nombres: string; apellidos: string; sucursal_id: string | null; mensualidad?: number | null }[]>([]);
   const [catalogo, setCatalogo] = useState<CatalogoNota[]>([]);
@@ -1255,11 +1260,13 @@ const NotaServicios: React.FC<NotaServiciosProps> = ({
                           }
                         }} required disabled={guardando}>
                           <option value="">— Seleccionar Ítem —</option>
-                          {catalogo.map(c => (
-                            <option key={c.id} value={c.id}>
-                              {c.nombre}{c.categoria === 'producto' ? ` (Stock: ${saldosInventario.get(c.id) ?? 0})` : ''}
-                            </option>
-                          ))}
+                          {catalogo
+                            .filter(c => permiteProductos || c.categoria !== 'producto' || c.id === linea.catalogo_item_id)
+                            .map(c => (
+                              <option key={c.id} value={c.id}>
+                                {c.nombre}{permiteProductos && c.categoria === 'producto' ? ` (Stock: ${saldosInventario.get(c.id) ?? 0})` : ''}
+                              </option>
+                            ))}
                         </select>
                         <input type="number" value={linea.cantidad} onChange={e => {
                           const cant = parseInt(e.target.value) || 1;
@@ -1355,7 +1362,7 @@ const NotaServicios: React.FC<NotaServiciosProps> = ({
                               Plan de la escuela: {configuracionFacturacion.data.plan_momento_emision} · {configuracionFacturacion.data.plan_calculo_monto}
                             </p>
                           )}
-                          {configuracionFacturacion.data?.plan_calculo_monto === 'asistencia' && (
+                          {capsPlan.permiteCobroPorAsistencias && configuracionFacturacion.data?.plan_calculo_monto === 'asistencia' && (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
                               <button
                                 type="button"

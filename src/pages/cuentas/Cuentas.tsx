@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { can } from '../../config/roles';
 import { useCatalogo } from '../../hooks/useMasterData';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -82,6 +84,9 @@ const Cuentas: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { escuelaId, cargando: authCargando, esSuperAdmin, perfil } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const esSaaSportLite = capsPlan.esSaaSportLite;
   const puedeEditarCatalogo = esSuperAdmin || can(perfil?.rol, 'finance.manageAccounts');
 
   // ── Hook de datos maestros ──
@@ -89,7 +94,7 @@ const Cuentas: React.FC = () => {
   const { data: inventarioConsolidado, isPending: cargandoInventario, isError: errorInventario } = useQuery({
     queryKey: ['inventario-consolidado', escuelaId, perfil?.id, perfil?.rol, perfil?.sucursal_id],
     queryFn: ({ signal }) => obtenerInventarioConsolidado(escuelaId!, signal),
-    enabled: Boolean(escuelaId) && !authCargando,
+    enabled: Boolean(escuelaId) && !authCargando && capsPlan.permiteInventario,
   });
   const {
     data: estadosCatalogo,
@@ -109,9 +114,9 @@ const Cuentas: React.FC = () => {
     [estadosCatalogo],
   );
 
-  // Procesar items para la vista
+  // Procesar items para la vista (en SaaSport Lite se muestran solo conceptos de servicio/otro con ingreso)
   const items = useMemo(() => {
-    return (catalogoRaw ?? []).map((item: any) => ({
+    const lista = (catalogoRaw ?? []).map((item: any) => ({
       id: item.id,
       nombre: item.nombre,
       categoria: item.categoria || 'servicio',
@@ -127,7 +132,13 @@ const Cuentas: React.FC = () => {
       ventasMesPasado: 0,
       ventasTotales: 0,
     })) as ItemConsolidado[];
-  }, [catalogoRaw]);
+
+    if (!esSaaSportLite) return lista;
+    return lista.filter(
+      item => (item.categoria === 'servicio' || item.categoria === 'otro')
+        && (item.tipo_movimiento === 'ingreso' || item.tipo_movimiento === 'ambos'),
+    );
+  }, [catalogoRaw, esSaaSportLite]);
 
   const cargando = cargandoCatalogo || authCargando;
 
@@ -312,17 +323,21 @@ const Cuentas: React.FC = () => {
       // 1. Actualizar ítems existentes. Eliminar/desactivar/reactivar se ejecuta
       // mediante un RPC transaccional desde la acción de cada fila.
       for (const item of validos.filter(i => !i.esNuevo && i.id && !esItemMensualidad(i))) {
+        const categoriaFinal = esSaaSportLite && (item.categoria === 'producto' || item.categoria === 'gasto')
+          ? 'servicio'
+          : item.categoria;
+        const tipoMovFinal = esSaaSportLite ? 'ingreso' : item.tipo_movimiento;
         const { error } = await supabase.from('catalogo_items').update({
           nombre: item.nombre,
-          categoria: item.categoria,
-          tipo_movimiento: item.tipo_movimiento,
-          tipo: item.categoria === 'producto' ? 'producto' : 'servicio', // Compatibilidad
+          categoria: categoriaFinal,
+          tipo_movimiento: tipoMovFinal,
+          tipo: categoriaFinal === 'producto' ? 'producto' : 'servicio', // Compatibilidad
           precio_venta: item.precio_venta ? parseFloat(item.precio_venta) : null,
-          costo_unitario: item.costo_unitario ? parseFloat(item.costo_unitario) : null,
+          costo_unitario: esSaaSportLite ? null : (item.costo_unitario ? parseFloat(item.costo_unitario) : null),
           cuenta_ingreso_id: item.cuenta_ingreso_id || null,
           cuenta_gasto_id: item.cuenta_gasto_id || null,
-          es_ingreso: item.tipo_movimiento === 'ingreso' || item.tipo_movimiento === 'ambos',
-          es_gasto: item.tipo_movimiento === 'egreso' || item.tipo_movimiento === 'ambos',
+          es_ingreso: tipoMovFinal === 'ingreso' || tipoMovFinal === 'ambos',
+          es_gasto: tipoMovFinal === 'egreso' || tipoMovFinal === 'ambos',
         }).eq('id', item.id!);
 
         if (error) {
@@ -334,19 +349,25 @@ const Cuentas: React.FC = () => {
       // 2. Insertar ítems nuevos
       const nuevos = validos.filter(i => i.esNuevo);
       if (nuevos.length > 0) {
-        const inserts = nuevos.map(i => ({
-          escuela_id: ctx.escuela_id,
-          nombre: i.nombre,
-          categoria: i.categoria,
-          tipo_movimiento: i.tipo_movimiento,
-          tipo: i.categoria === 'producto' ? 'producto' : 'servicio', // Compatibilidad
-          precio_venta: i.precio_venta ? parseFloat(i.precio_venta) : null,
-          costo_unitario: i.costo_unitario ? parseFloat(i.costo_unitario) : null,
-          cuenta_ingreso_id: i.cuenta_ingreso_id || null,
-          cuenta_gasto_id: i.cuenta_gasto_id || null,
-          es_ingreso: i.tipo_movimiento === 'ingreso' || i.tipo_movimiento === 'ambos',
-          es_gasto: i.tipo_movimiento === 'egreso' || i.tipo_movimiento === 'ambos',
-        }));
+        const inserts = nuevos.map(i => {
+          const categoriaFinal = esSaaSportLite && (i.categoria === 'producto' || i.categoria === 'gasto')
+            ? 'servicio'
+            : i.categoria;
+          const tipoMovFinal = esSaaSportLite ? 'ingreso' : i.tipo_movimiento;
+          return {
+            escuela_id: ctx.escuela_id,
+            nombre: i.nombre,
+            categoria: categoriaFinal,
+            tipo_movimiento: tipoMovFinal,
+            tipo: categoriaFinal === 'producto' ? 'producto' : 'servicio', // Compatibilidad
+            precio_venta: i.precio_venta ? parseFloat(i.precio_venta) : null,
+            costo_unitario: esSaaSportLite ? null : (i.costo_unitario ? parseFloat(i.costo_unitario) : null),
+            cuenta_ingreso_id: i.cuenta_ingreso_id || null,
+            cuenta_gasto_id: i.cuenta_gasto_id || null,
+            es_ingreso: tipoMovFinal === 'ingreso' || tipoMovFinal === 'ambos',
+            es_gasto: tipoMovFinal === 'egreso' || tipoMovFinal === 'ambos',
+          };
+        });
 
         const { error: errIns } = await supabase
           .from('catalogo_items').insert(inserts);
@@ -563,33 +584,35 @@ const Cuentas: React.FC = () => {
                 }}
               >
                 <option value="">Todas las Categorías</option>
-                <option value="producto">Productos</option>
+                {!esSaaSportLite && <option value="producto">Productos</option>}
                 <option value="servicio">Servicios</option>
-                <option value="gasto">Gastos</option>
+                {!esSaaSportLite && <option value="gasto">Gastos</option>}
                 <option value="otro">Otros</option>
               </select>
 
-              <select
-                className="cxc-filtro-select"
-                value={filtroMovimiento}
-                onChange={e => setFiltroMovimiento(e.target.value)}
-                style={{ 
-                  margin: 0, 
-                  height: '36px', 
-                  borderRadius: '8px', 
-                  border: '1px solid rgba(255,255,255,0.1)', 
-                  background: 'rgba(255,255,255,0.05)',
-                  color: 'var(--text-primary)',
-                  padding: '0 0.5rem',
-                  fontSize: '0.85rem',
-                  cursor: 'pointer'
-                }}
-              >
-                <option value="">Cualquier Movimiento</option>
-                <option value="ingreso">Ingresos</option>
-                <option value="egreso">Egresos</option>
-                <option value="ambos">Ambos</option>
-              </select>
+              {!esSaaSportLite && (
+                <select
+                  className="cxc-filtro-select"
+                  value={filtroMovimiento}
+                  onChange={e => setFiltroMovimiento(e.target.value)}
+                  style={{
+                    margin: 0,
+                    height: '36px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                    background: 'rgba(255,255,255,0.05)',
+                    color: 'var(--text-primary)',
+                    padding: '0 0.5rem',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <option value="">Cualquier Movimiento</option>
+                  <option value="ingreso">Ingresos</option>
+                  <option value="egreso">Egresos</option>
+                  <option value="ambos">Ambos</option>
+                </select>
+              )}
             </div>
 
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
@@ -708,7 +731,7 @@ const Cuentas: React.FC = () => {
       )}
 
       {/* Edición de Catálogo in-line / Torneos in-line */}
-      {errorInventario && <div className="pc-error" role="alert">No se pudo cargar el inventario consolidado. Pulsa Actualizar para reintentar.</div>}
+      {capsPlan.permiteInventario && errorInventario && <div className="pc-error" role="alert">No se pudo cargar el inventario consolidado. Pulsa Actualizar para reintentar.</div>}
       {modoEdicion === 'conceptos' ? (
         <div className="cxc-tabla-wrapper">
           <table className="cxc-tabla">
@@ -716,9 +739,9 @@ const Cuentas: React.FC = () => {
               <tr>
                 <th className="cxc-th" style={{ width: '30%' }}>Nombre del Ítem</th>
                 <th className="cxc-th" style={{ width: '20%' }}>Categoría</th>
-                <th className="cxc-th" style={{ width: '20%' }}>Movimiento</th>
+                {!esSaaSportLite && <th className="cxc-th" style={{ width: '20%' }}>Movimiento</th>}
                 <th className="cxc-th cxc-th-center" style={{ width: '15%' }}>Precio ({simboloMoneda()})</th>
-                <th className="cxc-th cxc-th-center" style={{ width: '15%' }}>Costo ({simboloMoneda()})</th>
+                {!esSaaSportLite && <th className="cxc-th cxc-th-center" style={{ width: '15%' }}>Costo ({simboloMoneda()})</th>}
                 <th className="cxc-th cxc-th-center" style={{ width: '120px' }}>Acción</th>
               </tr>
             </thead>
@@ -790,34 +813,36 @@ const Cuentas: React.FC = () => {
                       }}
                       disabled={guardandoItems || itemProtegido}
                     >
-                      <option value="producto">Producto</option>
+                      {!esSaaSportLite && <option value="producto">Producto</option>}
                       <option value="servicio">Servicio</option>
-                      <option value="gasto">Gasto</option>
+                      {!esSaaSportLite && <option value="gasto">Gasto</option>}
                       <option value="otro">Otro</option>
                     </select>
                   </td>
-                  <td className="cxc-td" style={{ padding: 0 }}>
-                    <select
-                      value={item.tipo_movimiento}
-                      onChange={e => actualizarItemEditable(idx, 'tipo_movimiento', e.target.value)}
-                      style={{ 
-                        width: '100%', 
-                        height: '100%', 
-                        background: 'rgba(255,255,255,0.03)', 
-                        border: 'none', 
-                        padding: '0.75rem', 
-                        color: 'var(--text-primary)',
-                        fontSize: 'inherit',
-                        cursor: 'pointer',
-                        textAlign: 'center'
-                      }}
-                      disabled={guardandoItems || itemProtegido}
-                    >
-                      <option value="ingreso">Ingreso</option>
-                      <option value="egreso">Egreso</option>
-                      <option value="ambos">Ambos</option>
-                    </select>
-                  </td>
+                  {!esSaaSportLite && (
+                    <td className="cxc-td" style={{ padding: 0 }}>
+                      <select
+                        value={item.tipo_movimiento}
+                        onChange={e => actualizarItemEditable(idx, 'tipo_movimiento', e.target.value)}
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          background: 'rgba(255,255,255,0.03)',
+                          border: 'none',
+                          padding: '0.75rem',
+                          color: 'var(--text-primary)',
+                          fontSize: 'inherit',
+                          cursor: 'pointer',
+                          textAlign: 'center'
+                        }}
+                        disabled={guardandoItems || itemProtegido}
+                      >
+                        <option value="ingreso">Ingreso</option>
+                        <option value="egreso">Egreso</option>
+                        <option value="ambos">Ambos</option>
+                      </select>
+                    </td>
+                  )}
                   <td className="cxc-td" style={{ padding: 0 }}>
                     <input
                       type="number"
@@ -839,27 +864,29 @@ const Cuentas: React.FC = () => {
                       disabled={guardandoItems || itemProtegido}
                     />
                   </td>
-                  <td className="cxc-td" style={{ padding: 0 }}>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={item.costo_unitario}
-                      onChange={e => actualizarItemEditable(idx, 'costo_unitario', e.target.value)}
-                      placeholder="0.00"
-                      style={{ 
-                        width: '100%', 
-                        height: '100%', 
-                        background: 'transparent', 
-                        border: 'none', 
-                        padding: '0.75rem', 
-                        color: 'var(--text-primary)',
-                        fontSize: 'inherit',
-                        textAlign: 'center'
-                      }}
-                      disabled={guardandoItems || itemProtegido}
-                    />
-                  </td>
+                  {!esSaaSportLite && (
+                    <td className="cxc-td" style={{ padding: 0 }}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={item.costo_unitario}
+                        onChange={e => actualizarItemEditable(idx, 'costo_unitario', e.target.value)}
+                        placeholder="0.00"
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          background: 'transparent',
+                          border: 'none',
+                          padding: '0.75rem',
+                          color: 'var(--text-primary)',
+                          fontSize: 'inherit',
+                          textAlign: 'center'
+                        }}
+                        disabled={guardandoItems || itemProtegido}
+                      />
+                    </td>
+                  )}
                   <td className="cxc-td cxc-td-center" style={{ padding: 0 }}>
                     <button
                       onClick={() => gestionarItemEditable(idx, accion)}
@@ -893,7 +920,7 @@ const Cuentas: React.FC = () => {
                 );
               })}
               <tr>
-                <td colSpan={6} className="cxc-td" style={{ padding: '0.5rem' }}>
+                <td colSpan={esSaaSportLite ? 4 : 6} className="cxc-td" style={{ padding: '0.5rem' }}>
                   <button
                     onClick={agregarItem}
                     disabled={guardandoItems}
@@ -1064,10 +1091,12 @@ const Cuentas: React.FC = () => {
                   <tr>
                     <th className="cxc-th">Nombre de Ítem</th>
                     <th className="cxc-th">Categoría</th>
-                    <th className="cxc-th">Movimiento</th>
+                    {!esSaaSportLite && <th className="cxc-th">Movimiento</th>}
                     <th className="cxc-th cxc-th-center">Precio ({simboloMoneda()})</th>
-                    <th className="cxc-th cxc-th-center">Costo ({simboloMoneda()})</th>
-                    <th className="cxc-th cxc-th-center" title={esSuperAdmin ? 'Suma de todas las sucursales de la escuela' : 'Saldo de tu sucursal autorizada'}>Inventario {esSuperAdmin ? 'consolidado' : 'de sucursal'}</th>
+                    {!esSaaSportLite && <th className="cxc-th cxc-th-center">Costo ({simboloMoneda()})</th>}
+                    {capsPlan.permiteInventario && (
+                      <th className="cxc-th cxc-th-center" title={esSuperAdmin ? 'Suma de todas las sucursales de la escuela' : 'Saldo de tu sucursal autorizada'}>Inventario {esSuperAdmin ? 'consolidado' : 'de sucursal'}</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -1108,30 +1137,36 @@ const Cuentas: React.FC = () => {
                             {catInfo.label}
                           </span>
                         </td>
-                        <td className="cxc-td">
-                          <span style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            color: movInfo.color
-                          }}>
-                            {movInfo.label}
-                          </span>
-                        </td>
+                        {!esSaaSportLite && (
+                          <td className="cxc-td">
+                            <span style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 700,
+                              color: movInfo.color
+                            }}>
+                              {movInfo.label}
+                            </span>
+                          </td>
+                        )}
                         <td className="cxc-td cxc-td-center">
                           {fmtMonto(item.precio_venta)}
                         </td>
-                        <td className="cxc-td cxc-td-center" style={{ color: 'var(--text-secondary)' }}>
-                          {fmtMonto(item.costo_unitario)}
-                        </td>
-                        <td className="cxc-td cxc-td-center">
-                          {item.categoria === 'producto' ? (
-                            <span style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 600 }}>
-                              {errorInventario ? 'No disponible' : cargandoInventario ? 'Cargando…' : (inventarioConsolidado?.[item.id] ?? 0).toLocaleString('es-BO')}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--text-tertiary)' }}>—</span>
-                          )}
-                        </td>
+                        {!esSaaSportLite && (
+                          <td className="cxc-td cxc-td-center" style={{ color: 'var(--text-secondary)' }}>
+                            {fmtMonto(item.costo_unitario)}
+                          </td>
+                        )}
+                        {capsPlan.permiteInventario && (
+                          <td className="cxc-td cxc-td-center">
+                            {item.categoria === 'producto' ? (
+                              <span style={{ fontSize: '0.8rem', color: 'var(--primary)', fontWeight: 600 }}>
+                                {errorInventario ? 'No disponible' : cargandoInventario ? 'Cargando…' : (inventarioConsolidado?.[item.id] ?? 0).toLocaleString('es-BO')}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-tertiary)' }}>—</span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1141,7 +1176,7 @@ const Cuentas: React.FC = () => {
           )}
         </>
       )}
-      <InventarioProductos />
+      {capsPlan.permiteInventario && <InventarioProductos />}
     </main>
   );
 };

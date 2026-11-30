@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarRange, CheckCircle, ChevronLeft, Lock, RefreshCw, Save, ShieldAlert } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { getUsuarios, puedeSerTitular } from '../../services/usuarios';
 import type { Usuario } from '../../services/usuarios';
 import { getSucursales } from '../../services/sucursales';
@@ -22,6 +24,9 @@ import {
 const GestionAnual: React.FC = () => {
   const navigate = useNavigate();
   const { escuelaId, perfil, escuela } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteProfesorTitular = capsPlan.permiteProfesorTitular;
   const [gestiones, setGestiones] = useState<GestionDeportiva[]>([]);
   const [grupos, setGrupos] = useState<GrupoGestion[]>([]);
   const [asignaciones, setAsignaciones] = useState<EntrenadorGrupo[]>([]);
@@ -187,7 +192,11 @@ const GestionAnual: React.FC = () => {
           <button className="btn-volver" onClick={() => navigate('/panel-escuela')} title="Volver al Panel"><ChevronLeft size={20} /></button>
           <div>
             <h1 className="pc-titulo"><CalendarRange size={28} style={{ marginRight: '0.5rem', color: 'var(--primary)' }} /> Gestión anual</h1>
-            <p className="pc-subtitulo">Planifica grupos y profesores sin alterar el historial vigente.</p>
+            <p className="pc-subtitulo">
+              {permiteProfesorTitular
+                ? 'Planifica grupos y profesores sin alterar el historial vigente.'
+                : 'Planifica grupos y migración de alumnos sin alterar el historial vigente.'}
+            </p>
           </div>
         </div>
         <div className="pc-header-acciones" style={{ display: 'flex', gap: '0.5rem' }}>
@@ -209,8 +218,8 @@ const GestionAnual: React.FC = () => {
       {loading ? <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>Cargando gestión...</div> : !gestion ? <div style={{ padding: '2rem', color: 'var(--text-secondary)' }}>No hay gestiones disponibles.</div> : (
         <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-            <thead><tr style={{ borderBottom: '1px solid var(--border)' }}><th style={{ padding: '1rem' }}>Grupo</th><th style={{ padding: '1rem' }}>Sucursal</th><th style={{ padding: '1rem' }}>Horario</th><th style={{ padding: '1rem' }}>Profesor principal</th></tr></thead>
-            <tbody>{grupos.map(group => <tr key={group.id} style={{ borderBottom: '1px solid var(--border)' }}><td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{group.nombre_snapshot}</td><td style={{ padding: '0.85rem 1rem' }}>{nombreSucursal(group.sucursal_id)}</td><td style={{ padding: '0.85rem 1rem' }}>{group.hora_snapshot || 'Sin horario'}</td><td style={{ padding: '0.85rem 1rem' }}>{gestion.estado === 'planificacion' ? <select value={assignmentByGroup.get(group.id) || ''} onChange={event => setAsignaciones(previous => { const next = previous.filter(item => item.grupo_gestion_id !== group.id); return event.target.value ? [...next, { id: `draft-${group.id}`, escuela_id: group.escuela_id, entrenador_id: event.target.value, grupo_gestion_id: group.id, gestion_id: group.gestion_id, estado: 'planificada', vigente_desde: null, vigente_hasta: null, motivo: 'planificacion_manual' }] : next; })} style={{ width: '100%', minWidth: '220px', padding: '0.5rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}><option value="">Selecciona profesor</option>{entrenadores.filter(user => puedeSerTitular(user, group.sucursal_id)).map(user => <option key={user.id} value={user.id}>{user.nombres} {user.apellidos}{user.rol === 'Administrador' ? ' (Administrador)' : ''}</option>)}</select> : <span>{entrenadores.find(user => user.id === assignmentByGroup.get(group.id))?.nombres || 'Sin asignar'}</span>}</td></tr>)}</tbody>
+            <thead><tr style={{ borderBottom: '1px solid var(--border)' }}><th style={{ padding: '1rem' }}>Grupo</th><th style={{ padding: '1rem' }}>Sucursal</th><th style={{ padding: '1rem' }}>Horario</th>{permiteProfesorTitular && <th style={{ padding: '1rem' }}>Profesor principal</th>}</tr></thead>
+            <tbody>{grupos.map(group => <tr key={group.id} style={{ borderBottom: '1px solid var(--border)' }}><td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{group.nombre_snapshot}</td><td style={{ padding: '0.85rem 1rem' }}>{nombreSucursal(group.sucursal_id)}</td><td style={{ padding: '0.85rem 1rem' }}>{group.hora_snapshot || 'Sin horario'}</td>{permiteProfesorTitular && <td style={{ padding: '0.85rem 1rem' }}>{gestion.estado === 'planificacion' ? <select value={assignmentByGroup.get(group.id) || ''} onChange={event => setAsignaciones(previous => { const next = previous.filter(item => item.grupo_gestion_id !== group.id); return event.target.value ? [...next, { id: `draft-${group.id}`, escuela_id: group.escuela_id, entrenador_id: event.target.value, grupo_gestion_id: group.id, gestion_id: group.gestion_id, estado: 'planificada', vigente_desde: null, vigente_hasta: null, motivo: 'planificacion_manual' }] : next; })} style={{ width: '100%', minWidth: '220px', padding: '0.5rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}><option value="">Selecciona profesor</option>{entrenadores.filter(user => puedeSerTitular(user, group.sucursal_id)).map(user => <option key={user.id} value={user.id}>{user.nombres} {user.apellidos}{user.rol === 'Administrador' ? ' (Administrador)' : ''}</option>)}</select> : <span>{entrenadores.find(user => user.id === assignmentByGroup.get(group.id))?.nombres || 'Sin asignar'}</span>}</td>}</tr>)}</tbody>
           </table>
           {gestion.estado === 'planificacion' && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', padding: '1rem' }}><button className="btn-volver" onClick={() => void guardar()} disabled={saving}><Save size={17} /> Guardar</button><button className="btn-nueva-cuenta" onClick={() => void activar()} disabled={saving}><Lock size={17} /> Activar gestión</button></div>}
         </div>

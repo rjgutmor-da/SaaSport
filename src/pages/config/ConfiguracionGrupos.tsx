@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, Settings, Plus, CheckCircle, XCircle, Edit2, Save, X, AlertTriangle, Trash2, Users } from 'lucide-react';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import {
   getAllGrupos,
   getAllHorarios,
@@ -23,6 +25,9 @@ import './ConfiguracionGrupos.css';
 const ConfiguracionGrupos: React.FC = () => {
   const navigate = useNavigate();
   const { escuelaId, perfil } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteProfesorTitular = capsPlan.permiteProfesorTitular;
 
   const [activeTab, setActiveTab] = useState<'grupos' | 'horarios'>('grupos');
   const [loading, setLoading] = useState(true);
@@ -110,7 +115,7 @@ const ConfiguracionGrupos: React.FC = () => {
         newGrupoName.trim(),
         newGrupoSucursal || null,
         newGrupoHorario || null,
-        newGrupoEntrenador || null
+        permiteProfesorTitular ? (newGrupoEntrenador || null) : null
       );
       setAlerta({ tipo: 'success', mensaje: 'Grupo creado correctamente.' });
       setNewGrupoName('');
@@ -155,7 +160,7 @@ const ConfiguracionGrupos: React.FC = () => {
         editGrupoName.trim(),
         editGrupoSucursal || null,
         editGrupoHorario || null,
-        editGrupoEntrenador || null
+        permiteProfesorTitular ? (editGrupoEntrenador || null) : null
       );
       setAlerta({ tipo: 'success', mensaje: 'Grupo actualizado correctamente.' });
       setEditingGrupo(null);
@@ -401,19 +406,21 @@ const ConfiguracionGrupos: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div style={{ flex: '1 1 200px' }}>
-                <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>Profesor titular</label>
-                <select
-                  value={newGrupoEntrenador}
-                  onChange={(e) => setNewGrupoEntrenador(e.target.value)}
-                  style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)', height: '42px', borderRadius: '4px' }}
-                >
-                  <option value="">-- Sin asignar --</option>
-                  {entrenadores.filter(u => puedeSerTitular(u, newGrupoSucursal)).map((u) => (
-                    <option key={u.id} value={u.id}>{u.nombres} {u.apellidos}{u.rol === 'Administrador' ? ' (Administrador)' : ''}</option>
-                  ))}
-                </select>
-              </div>
+              {permiteProfesorTitular && (
+                <div style={{ flex: '1 1 200px' }}>
+                  <label style={{ display: 'block', fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>Profesor titular</label>
+                  <select
+                    value={newGrupoEntrenador}
+                    onChange={(e) => setNewGrupoEntrenador(e.target.value)}
+                    style={{ width: '100%', padding: '0.6rem 0.8rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)', height: '42px', borderRadius: '4px' }}
+                  >
+                    <option value="">-- Sin asignar --</option>
+                    {entrenadores.filter(u => puedeSerTitular(u, newGrupoSucursal)).map((u) => (
+                      <option key={u.id} value={u.id}>{u.nombres} {u.apellidos}{u.rol === 'Administrador' ? ' (Administrador)' : ''}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div style={{ width: '100%', display: 'flex', justifyContent: 'flex-start', marginTop: '0.5rem' }}>
                 <button
@@ -442,7 +449,7 @@ const ConfiguracionGrupos: React.FC = () => {
                 <col style={{ width: '11rem' }} />
                 <col style={{ width: '9.5rem' }} />
                 <col style={{ width: '9.5rem' }} />
-                <col />
+                {permiteProfesorTitular && <col />}
                 <col style={{ width: '7rem' }} />
                 <col style={{ width: '13.5rem' }} />
               </colgroup>
@@ -452,7 +459,9 @@ const ConfiguracionGrupos: React.FC = () => {
                   <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem' }}>Sucursal</th>
                   <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem', textAlign: 'center' }}>Alumnos activos</th>
                   <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem' }}>Horario</th>
-                  <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem' }}>Profesor titular</th>
+                  {permiteProfesorTitular && (
+                    <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem' }}>Profesor titular</th>
+                  )}
                   <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem', textAlign: 'center' }}>Estado</th>
                   <th style={{ padding: '1rem', color: 'var(--text-secondary)', fontWeight: 700, fontSize: '0.85rem', textAlign: 'right' }}>Acciones</th>
                 </tr>
@@ -460,7 +469,7 @@ const ConfiguracionGrupos: React.FC = () => {
               <tbody>
                 {grupos.length === 0 ? (
                   <tr>
-                    <td colSpan={7} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                    <td colSpan={permiteProfesorTitular ? 7 : 6} style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
                       No hay grupos registrados en el sistema.
                     </td>
                   </tr>
@@ -539,30 +548,32 @@ const ConfiguracionGrupos: React.FC = () => {
                           )
                         )}
                       </td>
-                      <td style={{ padding: '1rem' }}>
-                        {editingGrupo === grupo.id ? (
-                          <select
-                            value={editGrupoEntrenador}
-                            onChange={(e) => setEditGrupoEntrenador(e.target.value)}
-                            style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: '4px', height: '34px' }}
-                          >
-                            <option value="">-- Sin asignar --</option>
-                            {entrenadores.filter(u => puedeSerTitular(u, editGrupoSucursal)).map((u) => (
-                              <option key={u.id} value={u.id}>{u.nombres} {u.apellidos}{u.rol === 'Administrador' ? ' (Administrador)' : ''}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          grupo.entrenador_nombre ? (
-                            <span style={{ color: 'var(--text-primary)', fontWeight: 500, fontSize: '0.9rem' }}>
-                              {grupo.entrenador_nombre}
-                            </span>
+                      {permiteProfesorTitular && (
+                        <td style={{ padding: '1rem' }}>
+                          {editingGrupo === grupo.id ? (
+                            <select
+                              value={editGrupoEntrenador}
+                              onChange={(e) => setEditGrupoEntrenador(e.target.value)}
+                              style={{ padding: '0.4rem 0.6rem', background: 'var(--bg-input)', border: '1px solid var(--border)', color: 'var(--text-primary)', borderRadius: '4px', height: '34px' }}
+                            >
+                              <option value="">-- Sin asignar --</option>
+                              {entrenadores.filter(u => puedeSerTitular(u, editGrupoSucursal)).map((u) => (
+                                <option key={u.id} value={u.id}>{u.nombres} {u.apellidos}{u.rol === 'Administrador' ? ' (Administrador)' : ''}</option>
+                              ))}
+                            </select>
                           ) : (
-                            <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', fontStyle: 'italic' }}>
-                              Sin asignar
-                            </span>
-                          )
-                        )}
-                      </td>
+                            grupo.entrenador_nombre ? (
+                              <span style={{ color: 'var(--text-primary)', fontWeight: 500, fontSize: '0.9rem' }}>
+                                {grupo.entrenador_nombre}
+                              </span>
+                            ) : (
+                              <span style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem', fontStyle: 'italic' }}>
+                                Sin asignar
+                              </span>
+                            )
+                          )}
+                        </td>
+                      )}
                       <td style={{ padding: '1rem', textAlign: 'center' }}>
                         {grupo.activo ? (
                           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', color: 'var(--success)', fontSize: '0.85rem', fontWeight: 600 }}>

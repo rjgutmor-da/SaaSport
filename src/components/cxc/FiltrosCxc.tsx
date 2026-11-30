@@ -26,6 +26,8 @@ interface FiltrosProps {
   onChangeHorario?: (id: string) => void;
   onLimpiar: () => void;
   sucursalBloqueada?: boolean;
+  mostrarEntrenador?: boolean;
+  mostrarGrupoYHorario?: boolean;
   compact?: boolean;
   sidebar?: boolean;
 }
@@ -33,7 +35,7 @@ interface FiltrosProps {
 const FiltrosCxc: React.FC<FiltrosProps> = ({
   sucursalId, entrenadorId, grupoId, horarioId = '',
   onChangeSucursal, onChangeEntrenador, onChangeGrupo, onChangeHorario,
-  onLimpiar, sucursalBloqueada = false, compact = false, sidebar = false,
+  onLimpiar, sucursalBloqueada = false, mostrarEntrenador = true, mostrarGrupoYHorario = true, compact = false, sidebar = false,
 }) => {
   // Hooks de datos maestros con TanStack Query
   const { data: sucursalesRaw } = useSucursales();
@@ -92,7 +94,10 @@ const FiltrosCxc: React.FC<FiltrosProps> = ({
   }, [sucursales, entrenadores, grupos, horarios, sucursalId, grupoId]);
 
 
-  const hayFiltros = sucursalId || entrenadorId || grupoId || horarioId;
+  const hayFiltros = sucursalId
+    || (mostrarEntrenador ? entrenadorId : '')
+    || (mostrarGrupoYHorario ? grupoId : '')
+    || (mostrarGrupoYHorario ? horarioId : '');
 
   // Render para Sidebar
   if (sidebar) {
@@ -106,23 +111,27 @@ const FiltrosCxc: React.FC<FiltrosProps> = ({
           </select>
         </div>
 
-        <div className="sidebar-filter-item">
-          <label className="sidebar-filter-label">Entrenador</label>
-          <select value={entrenadorId} onChange={e => onChangeEntrenador(e.target.value)} className="sidebar-select">
-            <option value="">Todos</option>
-            {filtrarOpciones.entrenadoresFilt.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
-          </select>
-        </div>
+        {mostrarEntrenador && (
+          <div className="sidebar-filter-item">
+            <label className="sidebar-filter-label">Entrenador</label>
+            <select value={entrenadorId} onChange={e => onChangeEntrenador(e.target.value)} className="sidebar-select">
+              <option value="">Todos</option>
+              {filtrarOpciones.entrenadoresFilt.map(e => <option key={e.id} value={e.id}>{e.nombre}</option>)}
+            </select>
+          </div>
+        )}
 
-        <div className="sidebar-filter-item">
-          <label className="sidebar-filter-label">Grupo</label>
-          <select value={grupoId} onChange={e => onChangeGrupo(e.target.value)} className="sidebar-select">
-            <option value="">Todos</option>
-            {filtrarOpciones.gruposFilt.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
-          </select>
-        </div>
+        {mostrarGrupoYHorario && (
+          <div className="sidebar-filter-item">
+            <label className="sidebar-filter-label">Grupo</label>
+            <select value={grupoId} onChange={e => onChangeGrupo(e.target.value)} className="sidebar-select">
+              <option value="">Todos</option>
+              {filtrarOpciones.gruposFilt.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+            </select>
+          </div>
+        )}
 
-        {onChangeHorario && (
+        {mostrarGrupoYHorario && onChangeHorario && (
           <div className="sidebar-filter-item">
             <label className="sidebar-filter-label">Horario</label>
             <select value={horarioId} onChange={e => onChangeHorario(e.target.value)} className="sidebar-select">
@@ -157,29 +166,33 @@ const FiltrosCxc: React.FC<FiltrosProps> = ({
         ))}
       </select>
 
-      <select
-        value={entrenadorId}
-        onChange={e => onChangeEntrenador(e.target.value)}
-        className="cxc-filtro-select"
-      >
-        <option value="">Entrenador</option>
-        {filtrarOpciones.entrenadoresFilt.map(e => (
-          <option key={e.id} value={e.id}>{e.nombre}</option>
-        ))}
-      </select>
+      {mostrarEntrenador && (
+        <select
+          value={entrenadorId}
+          onChange={e => onChangeEntrenador(e.target.value)}
+          className="cxc-filtro-select"
+        >
+          <option value="">Entrenador</option>
+          {filtrarOpciones.entrenadoresFilt.map(e => (
+            <option key={e.id} value={e.id}>{e.nombre}</option>
+          ))}
+        </select>
+      )}
 
-      <select
-        value={grupoId}
-        onChange={e => onChangeGrupo(e.target.value)}
-        className="cxc-filtro-select"
-      >
-        <option value="">Grupo</option>
-        {filtrarOpciones.gruposFilt.map(c => (
-          <option key={c.id} value={c.id}>{c.nombre}</option>
-        ))}
-      </select>
+      {mostrarGrupoYHorario && (
+        <select
+          value={grupoId}
+          onChange={e => onChangeGrupo(e.target.value)}
+          className="cxc-filtro-select"
+        >
+          <option value="">Grupo</option>
+          {filtrarOpciones.gruposFilt.map(c => (
+            <option key={c.id} value={c.id}>{c.nombre}</option>
+          ))}
+        </select>
+      )}
 
-      {onChangeHorario && (
+      {mostrarGrupoYHorario && onChangeHorario && (
         <select
           value={horarioId}
           onChange={e => onChangeHorario(e.target.value)}

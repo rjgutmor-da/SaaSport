@@ -31,6 +31,8 @@ import ModalNotaMasiva from '../../components/cxc/ModalNotaMasiva';
 
 import { useDebounce } from '../../hooks/useDebounce';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { useCxcBusqueda } from '../../hooks/useFinanzas';
 import { formatearMesCorto } from '../../lib/dateUtils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -47,6 +49,10 @@ const CuentasCobrar: React.FC = () => {
   const navigate = useNavigate();
   const { setExtra } = useContext(SidebarContext);
   const { session, escuelaId, sucursalId, perfil } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const mostrarAsistenciasYEntrenador = capsPlan.incluyeAsisport;
+  const mostrarGrupoYHorario = capsPlan.permiteGruposYHorarios;
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
 
@@ -97,9 +103,9 @@ const CuentasCobrar: React.FC = () => {
 
   const filtros = {
     sucursalId: sucursalEfectiva,
-    entrenadorId: filtroEntrenador,
-    grupoId: filtroGrupo,
-    horarioId: filtroHorario,
+    entrenadorId: mostrarAsistenciasYEntrenador ? filtroEntrenador : '',
+    grupoId: mostrarGrupoYHorario ? filtroGrupo : '',
+    horarioId: mostrarGrupoYHorario ? filtroHorario : '',
     soloConDeuda: debouncedBusqueda.trim().length >= 2 ? false : soloConDeuda,
     filtroEstadoAlumno: debouncedBusqueda.trim().length >= 2 ? 'todos' as const : filtroEstadoAlumno,
     busqueda: debouncedBusqueda.trim().length >= 2 ? debouncedBusqueda : '',
@@ -330,6 +336,8 @@ const CuentasCobrar: React.FC = () => {
                   <FiltrosCxc
                     sucursalId={sucursalEfectiva}
                     sucursalBloqueada={sucursalBloqueada}
+                    mostrarEntrenador={mostrarAsistenciasYEntrenador}
+                    mostrarGrupoYHorario={mostrarGrupoYHorario}
                     entrenadorId={filtroEntrenador}
                     grupoId={filtroGrupo}
                     horarioId={filtroHorario}
@@ -523,8 +531,8 @@ const CuentasCobrar: React.FC = () => {
                 <th className="cxc-th cxc-th-alumno">Alumno</th>
                 {!isMobile && <th className="cxc-th cxc-th-sucursal" title="Última Mensualidad">Ult. Mes.</th>}
                 {!isMobile && <th className="cxc-th cxc-th-sm">Sub</th>}
-                {!isMobile && <th className="cxc-th cxc-th-sm">{mesAnteriorStr}</th>}
-                {!isMobile && <th className="cxc-th cxc-th-sm">{mesActualStr}</th>}
+                {!isMobile && mostrarAsistenciasYEntrenador && <th className="cxc-th cxc-th-sm">{mesAnteriorStr}</th>}
+                {!isMobile && mostrarAsistenciasYEntrenador && <th className="cxc-th cxc-th-sm">{mesActualStr}</th>}
                 {!isMobile && <th className="cxc-th cxc-th-sm">PEND</th>}
                 <th className="cxc-th cxc-th-monto">Deuda Total</th>
                 {!isMobile && <th className="cxc-th cxc-th-acciones">Acciones</th>}
@@ -560,8 +568,8 @@ const CuentasCobrar: React.FC = () => {
                     </td>
                     {!isMobile && <td className="cxc-td cxc-td-meta">{formatearMesCorto(alumno.ultima_mensualidad) || '—'}</td>}
                     {!isMobile && <td className="cxc-td cxc-td-center cxc-td-meta">{alumno.sub ? `Sub ${alumno.sub}` : '—'}</td>}
-                    {!isMobile && <td className="cxc-td cxc-td-center cxc-td-asist">{alumno.asistencias_anterior || 0}</td>}
-                    {!isMobile && <td className="cxc-td cxc-td-center cxc-td-asist cxc-td-asist--actual">{alumno.asistencias_actual || 0}</td>}
+                    {!isMobile && mostrarAsistenciasYEntrenador && <td className="cxc-td cxc-td-center cxc-td-asist">{alumno.asistencias_anterior || 0}</td>}
+                    {!isMobile && mostrarAsistenciasYEntrenador && <td className="cxc-td cxc-td-center cxc-td-asist cxc-td-asist--actual">{alumno.asistencias_actual || 0}</td>}
                     {!isMobile && (
                       <td className="cxc-td cxc-td-right">
                         {Number(alumno.cxc_pendientes) > 0 ? (

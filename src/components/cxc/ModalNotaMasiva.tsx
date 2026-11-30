@@ -22,6 +22,8 @@ import {
   resolverOperacionIncierta,
 } from '../../lib/idempotenciaNotas';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { useSucursales } from '../../hooks/useMasterData';
 
 interface ModalNotaMasivaProps {
@@ -107,6 +109,9 @@ const ModalNotaMasiva: React.FC<ModalNotaMasivaProps> = ({
   visible, onCerrar, onActualizar, onCreada, alumnosSeleccionados
 }) => {
   const { perfil, escuelaId } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteProductos = capsPlan.permiteInventario;
   const { data: sucursales = [] } = useSucursales();
   const [sucursalId, setSucursalId] = useState('');
   const [saldosInventario, setSaldosInventario] = useState<Map<string, number>>(new Map());
@@ -749,11 +754,13 @@ const ModalNotaMasiva: React.FC<ModalNotaMasivaProps> = ({
                         }
                       }} required disabled={guardando}>
                         <option value="">— Seleccionar Ítem —</option>
-                        {catalogo.map(c => (
-                          <option key={c.id} value={c.id}>
-                            {c.nombre}{c.categoria === 'producto' ? ` (Stock: ${saldosInventario.get(c.id) ?? 0})` : ''}
-                          </option>
-                        ))}
+                        {catalogo
+                          .filter(c => permiteProductos || c.categoria !== 'producto' || c.id === linea.catalogo_item_id)
+                          .map(c => (
+                            <option key={c.id} value={c.id}>
+                              {c.nombre}{permiteProductos && c.categoria === 'producto' ? ` (Stock: ${saldosInventario.get(c.id) ?? 0})` : ''}
+                            </option>
+                          ))}
                       </select>
 
                       {/* Cantidad */}

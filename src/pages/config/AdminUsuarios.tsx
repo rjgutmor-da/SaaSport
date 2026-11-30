@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, UserCog, CheckCircle, XCircle, UserPlus, X, AlertTriangle, ShieldAlert, Trash2, Copy } from 'lucide-react';
 import { useAuthSaaSport } from '../../lib/authHelper';
+import { usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import { getUsuarios, updateUserRole, toggleUserStatus, updateUserSucursal, createUserDirectly, deleteUser } from '../../services/usuarios';
 import type { Usuario } from '../../services/usuarios';
 import { getSucursales } from '../../services/sucursales';
@@ -9,9 +11,15 @@ import type { Sucursal } from '../../services/sucursales';
 import { supabase } from '../../lib/supabaseClient';
 import { getRoleOptions } from '../../config/roles';
 
+const ROLES_CANCHA = new Set(['Entrenador', 'Entrenarqueros', 'Medico']);
+
 const AdminUsuarios: React.FC = () => {
   const navigate = useNavigate();
   const { escuelaId, perfil: currentUser } = useAuthSaaSport();
+  const { data: estadoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
+  const permiteRolesCancha = capsPlan.permiteRolesCancha;
+  const rolPorDefecto = permiteRolesCancha ? 'Entrenador' : 'Administrador';
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
@@ -54,9 +62,17 @@ const AdminUsuarios: React.FC = () => {
     setFormData(prev => ({ ...prev, password: nuevaContrasena }));
   };
 
-  const rolesOptions = getRoleOptions({ fichaMedicaHabilitada });
+  const rolesOptions = getRoleOptions({ fichaMedicaHabilitada }).filter(
+    opt => permiteRolesCancha || !ROLES_CANCHA.has(opt.value),
+  );
   const activeSuperAdminCount = usuarios.filter(u => u.rol === 'SuperAdministrador' && u.activo).length;
   const canDeleteUsers = currentUser?.rol === 'SuperAdministrador';
+
+  useEffect(() => {
+    if (!permiteRolesCancha && ROLES_CANCHA.has(formData.rol)) {
+      setFormData(prev => ({ ...prev, rol: 'Administrador' as any }));
+    }
+  }, [permiteRolesCancha, formData.rol]);
 
   useEffect(() => {
     if (escuelaId && currentUser) {
@@ -217,7 +233,7 @@ const AdminUsuarios: React.FC = () => {
         apellidos: '',
         email: '',
         password: '',
-        rol: 'Entrenador',
+        rol: rolPorDefecto as any,
         sucursal_id: ''
       });
       setIsCreating(false);

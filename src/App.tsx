@@ -20,6 +20,7 @@ import { getAsisportUrl } from './lib/navegacion';
 import { useIsMobile } from './hooks/useIsMobile';
 import { useNotasAutomaticasPendientes } from './hooks/useNotasAutomaticasPendientes';
 import { usePlanEscuela } from './hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from './lib/capacidadesPlan';
 import { MobileNav } from './components/MobileNav';
 import { MobileHeader } from './components/MobileHeader';
 import { can } from './config/roles';
@@ -72,7 +73,11 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout, theme, onCycleTheme, extra 
   const { esSuperAdmin, escuela, escuelaId, perfil } = useAuthSaaSport();
   const hayNotasPendientes = useNotasAutomaticasPendientes();
   const { data: estadoPlanSidebar } = usePlanEscuela(escuelaId, Boolean(escuelaId));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlanSidebar);
   const hayAlertaPlan = Boolean(esSuperAdmin && estadoPlanSidebar?.alerta?.requiere_atencion);
+  const puedeVerCuentasSidebar = capsPlan.permiteInventario
+    ? (can(perfil?.rol, 'finance.manageAccounts') || can(perfil?.rol, 'finance.inventory.manage'))
+    : can(perfil?.rol, 'finance.manageAccounts');
 
   const getThemeIcon = () => {
     if (theme === 'light') return <Sun size={18} />;
@@ -109,14 +114,14 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout, theme, onCycleTheme, extra 
           </NavLink>
         </div>}
         
-        {can(perfil?.rol, 'finance.cxp.view') && <div className="sidebar-item-group">
+        {capsPlan.permiteCxP && can(perfil?.rol, 'finance.cxp.view') && <div className="sidebar-item-group">
           <NavLink to="/cxp" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
             <PieChart size={20} strokeWidth={1.5} />
             <span>Cuentas por Pagar</span>
           </NavLink>
         </div>}
 
-        {can(perfil?.rol, 'finance.statistics.view') && <div className="sidebar-item-group">
+        {capsPlan.permiteEstadisticas && can(perfil?.rol, 'finance.statistics.view') && <div className="sidebar-item-group">
           <NavLink to="/estadisticas" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
             <BarChart2 size={20} strokeWidth={1.5} />
             <span>Estadísticas</span>
@@ -140,7 +145,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout, theme, onCycleTheme, extra 
           </div>
         )}
 
-        {(can(perfil?.rol, 'finance.manageAccounts') || can(perfil?.rol, 'finance.inventory.manage')) && <div className="sidebar-item-group">
+        {puedeVerCuentasSidebar && <div className="sidebar-item-group">
           <NavLink to="/cuentas" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
             <BookOpen size={20} strokeWidth={1.5} />
             <span>Cuentas</span>
@@ -164,7 +169,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout, theme, onCycleTheme, extra 
           </div>
         )}
 
-        {can(perfil?.rol, 'attendancePhotos.view') && !esSuperAdmin && (
+        {capsPlan.permiteFotosAsistencia && can(perfil?.rol, 'attendancePhotos.view') && !esSuperAdmin && (
           <div className="sidebar-item-group">
             <NavLink to="/panel-escuela/fotos-asistencia" className={({ isActive }) => (isActive ? 'sidebar-link active' : 'sidebar-link')}>
               <Camera size={20} strokeWidth={1.5} />
@@ -173,16 +178,18 @@ const Sidebar: React.FC<SidebarProps> = ({ onLogout, theme, onCycleTheme, extra 
           </div>
         )}
 
-        {/* Botón AsiSport Estético */}
-        <div className="sidebar-asisport-container">
-          <button 
-            onClick={() => window.open(getAsisportUrl(), 'EcosistemaSaaSport')}
-            className="sidebar-asisport-btn"
-          >
-            <Users size={24} className="asisport-icon" />
-            <span className="asisport-text">AsiSport</span>
-          </button>
-        </div>
+        {/* Botón AsiSport Estético (oculto cuando el plan no incluye AsiSport) */}
+        {capsPlan.incluyeAsisport && (
+          <div className="sidebar-asisport-container">
+            <button
+              onClick={() => window.open(getAsisportUrl(), 'EcosistemaSaaSport')}
+              className="sidebar-asisport-btn"
+            >
+              <Users size={24} className="asisport-icon" />
+              <span className="asisport-text">AsiSport</span>
+            </button>
+          </div>
+        )}
 
         {/* Sección de filtros/stats imbuidos */}
         {extra && (
@@ -276,6 +283,38 @@ const AccesoDenegado: React.FC<{ rol: string; onLogout: () => void }> = ({ rol, 
   </div>
 );
 
+// ─── Pantalla de acceso restringido para escuelas Solo AsiSport ───────────────
+
+const PlanSoloAsisport: React.FC<{ nombreEscuela?: string | null; onLogout: () => void }> = ({ nombreEscuela, onLogout }) => (
+  <div className="login-container">
+    <div className="login-card" style={{ textAlign: 'center', gap: '1.5rem' }}>
+      <div style={{ fontSize: '3rem' }}>⚽</div>
+      <div className="login-brand">
+        <h1 className="login-titulo">Plan Exclusivo de AsiSport</h1>
+        <p className="login-subtitulo">
+          {nombreEscuela
+            ? <>El plan contratado de <strong style={{ color: 'var(--text-primary)' }}>{nombreEscuela}</strong> no incluye el módulo financiero SaaSport.</>
+            : 'Tu escuela tiene contratado únicamente el plan de control de asistencias en cancha (AsiSport).'}
+        </p>
+      </div>
+      <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', lineHeight: '1.7' }}>
+        Para continuar operando con tus alumnos, grupos y asistencias, ingresa directamente a{' '}
+        <strong style={{ color: 'var(--primary)' }}>AsiSport</strong>. Si deseas activar el módulo financiero, solicita el cambio de plan a soporte.
+      </p>
+      <button
+        onClick={() => window.location.assign(getAsisportUrl())}
+        className="login-btn"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+      >
+        Ir a AsiSport →
+      </button>
+      <button onClick={onLogout} style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', cursor: 'pointer' }}>
+        Cerrar sesión
+      </button>
+    </div>
+  </div>
+);
+
 // ─── Router interno con control de acceso ────────────────────────────────────
 
 interface AppRouterProps {
@@ -289,18 +328,25 @@ const RequirePermission: React.FC<{ permission: Permission; children: React.Reac
   return can(perfil?.rol, permission) ? <>{children}</> : <Navigate to="/" replace />;
 };
 
-const RequireAccountsOrInventory: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+const RequirePlanFlag: React.FC<{ permitido: boolean; children: React.ReactNode }> = ({ permitido, children }) => {
+  return permitido ? <>{children}</> : <Navigate to="/" replace />;
+};
+
+const RequireAccountsOrInventory: React.FC<{ permiteInventario: boolean; children: React.ReactNode }> = ({ permiteInventario, children }) => {
   const { perfil } = useAuthSaaSport();
-  return can(perfil?.rol, 'finance.manageAccounts') || can(perfil?.rol, 'finance.inventory.manage')
-    ? <>{children}</>
-    : <Navigate to="/" replace />;
+  const permitido = permiteInventario
+    ? (can(perfil?.rol, 'finance.manageAccounts') || can(perfil?.rol, 'finance.inventory.manage'))
+    : can(perfil?.rol, 'finance.manageAccounts');
+  return permitido ? <>{children}</> : <Navigate to="/" replace />;
 };
 
 const AppRouter: React.FC<AppRouterProps> = ({ onLogout, theme, onCycleTheme }) => {
-  const { tieneAcceso, perfil, cargando } = useAuthSaaSport();
+  const { tieneAcceso, perfil, cargando, escuela, escuelaId } = useAuthSaaSport();
+  const { data: estadoPlan, isLoading: cargandoPlan } = usePlanEscuela(escuelaId, Boolean(escuelaId && tieneAcceso));
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
   const isMobile = useIsMobile();
 
-  if (cargando) {
+  if (cargando || (tieneAcceso && Boolean(escuelaId) && cargandoPlan && !estadoPlan)) {
     return (
       <div className="login-container">
         <div className="login-card" style={{ textAlign: 'center' }}>
@@ -317,6 +363,11 @@ const AppRouter: React.FC<AppRouterProps> = ({ onLogout, theme, onCycleTheme }) 
   // Bloquear roles no permitidos (entrenadores, etc.)
   if (perfil && !tieneAcceso) {
     return <AccesoDenegado rol={perfil.rol} onLogout={onLogout} />;
+  }
+
+  // Bloquear escuelas con plan Solo AsiSport
+  if (perfil && estadoPlan && capsPlan.esSoloAsisport) {
+    return <PlanSoloAsisport nombreEscuela={escuela?.nombre} onLogout={onLogout} />;
   }
 
   // Si no hay perfil pero cargando es false, algo falló al obtener los datos del usuario
@@ -350,14 +401,14 @@ const AppRouter: React.FC<AppRouterProps> = ({ onLogout, theme, onCycleTheme }) 
             <Route path="/"              element={<CuentasCobrar />} />
             <Route path="/cxc"           element={<CuentasCobrar />} />
             <Route path="/alumnos"       element={<RequirePermission permission="asisport.editStudents"><RegistroAlumnos /></RequirePermission>} />
-            <Route path="/cxp"           element={<RequirePermission permission="finance.cxp.view"><CuentasPagar /></RequirePermission>} />
+            <Route path="/cxp"           element={<RequirePlanFlag permitido={capsPlan.permiteCxP}><RequirePermission permission="finance.cxp.view"><CuentasPagar /></RequirePermission></RequirePlanFlag>} />
             <Route path="/cajas-bancos"  element={<RequirePermission permission="finance.boxes.view"><CajasBancos /></RequirePermission>} />
 
             {/* Rutas solo para desktop — el celular nunca descarga estos módulos */}
             {!isMobile && (
               <>
-                <Route path="/cuentas"            element={<RequireAccountsOrInventory><Cuentas /></RequireAccountsOrInventory>} />
-                <Route path="/estadisticas"       element={<RequirePermission permission="finance.statistics.view"><Estadisticas /></RequirePermission>} />
+                <Route path="/cuentas"            element={<RequireAccountsOrInventory permiteInventario={capsPlan.permiteInventario}><Cuentas /></RequireAccountsOrInventory>} />
+                <Route path="/estadisticas"       element={<RequirePlanFlag permitido={capsPlan.permiteEstadisticas}><RequirePermission permission="finance.statistics.view"><Estadisticas /></RequirePermission></RequirePlanFlag>} />
                 <Route path="/finanzas/registro-actividad" element={<RegistroActividad />} />
                 <Route path="/configuraciones"    element={<Configuraciones />} />
                 <Route path="/configuraciones/auditoria" element={<AuditLog />} />
@@ -365,10 +416,10 @@ const AppRouter: React.FC<AppRouterProps> = ({ onLogout, theme, onCycleTheme }) 
                 <Route path="/configuraciones/panel-escuela" element={<PanelEscuela />} />
                 <Route path="/panel-escuela/sucursales" element={<GestorSucursales />} />
                 <Route path="/panel-escuela/usuarios" element={<AdminUsuarios />} />
-                <Route path="/panel-escuela/grupos-horarios" element={<ConfiguracionGrupos />} />
-                <Route path="/panel-escuela/gestion-anual" element={<GestionAnual />} />
-                <Route path="/configuraciones/panel-escuela/gestion-anual" element={<GestionAnual />} />
-                <Route path="/panel-escuela/fotos-asistencia" element={<RequirePermission permission="attendancePhotos.view"><FotosAsistencia /></RequirePermission>} />
+                <Route path="/panel-escuela/grupos-horarios" element={<RequirePlanFlag permitido={capsPlan.permiteGruposYHorarios}><ConfiguracionGrupos /></RequirePlanFlag>} />
+                <Route path="/panel-escuela/gestion-anual" element={<RequirePlanFlag permitido={capsPlan.permiteGruposYHorarios}><GestionAnual /></RequirePlanFlag>} />
+                <Route path="/configuraciones/panel-escuela/gestion-anual" element={<RequirePlanFlag permitido={capsPlan.permiteGruposYHorarios}><GestionAnual /></RequirePlanFlag>} />
+                <Route path="/panel-escuela/fotos-asistencia" element={<RequirePlanFlag permitido={capsPlan.permiteFotosAsistencia}><RequirePermission permission="attendancePhotos.view"><FotosAsistencia /></RequirePermission></RequirePlanFlag>} />
                 <Route path="/finanzas/historial-facturacion" element={<HistorialFacturacionAutomatica />} />
                 <Route path="/finanzas/notas-automaticas" element={<RequirePermission permission="finance.cxc.view"><NotasAutomaticas /></RequirePermission>} />
               </>

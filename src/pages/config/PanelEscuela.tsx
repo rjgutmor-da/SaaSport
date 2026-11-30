@@ -16,7 +16,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   School, Users, UserCheck, GraduationCap,
-  Building2, UserCog, MapPin, Activity, RefreshCw, Camera, Lock, Settings, Eye, CalendarRange
+  Building2, UserCog, MapPin, Activity, RefreshCw, Camera, Settings, Eye, CalendarRange
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabaseClient';
@@ -30,6 +30,7 @@ import {
   type ConfiguracionFacturacion,
 } from '../../hooks/useConfiguracionFacturacion';
 import { planEscuelaKey, usePlanEscuela } from '../../hooks/usePlanEscuela';
+import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
 import TarjetaPlanCupos from '../../components/config/TarjetaPlanCupos';
 
 interface EscuelaInfo {
@@ -116,6 +117,7 @@ const PanelEscuela: React.FC = () => {
   };
 
   const estadoPlan = planEscuelaQuery.data;
+  const capsPlan = obtenerCapacidadesPlan(estadoPlan);
   const stats = {
     alumnosActivos: estadoPlan?.cupos.alumnos.usados ?? 0,
     usuariosActivos: estadoPlan?.cupos.usuarios.usados ?? 0,
@@ -208,7 +210,11 @@ const PanelEscuela: React.FC = () => {
     e.preventDefault();
     if (!escuelaId || !perfil || !configFacturacionForm) return;
 
-    if (configFacturacionForm.plan_calculo_monto === 'asistencia') {
+    const calculoEfectivo = !capsPlan.permiteCobroPorAsistencias && configFacturacionForm.plan_calculo_monto === 'asistencia'
+      ? 'fijo'
+      : configFacturacionForm.plan_calculo_monto;
+
+    if (calculoEfectivo === 'asistencia') {
       const x = configFacturacionForm.asistencias_minimo_completo;
       const y = configFacturacionForm.asistencias_minimo_parcial;
       if (x === null || y === null || x <= y || y < 0) {
@@ -219,7 +225,7 @@ const PanelEscuela: React.FC = () => {
 
     if (
       configFacturacionForm.plan_momento_emision === 'adelantado'
-      && configFacturacionForm.plan_calculo_monto === 'asistencia'
+      && calculoEfectivo === 'asistencia'
     ) {
       setErrorFacturacion('El cálculo por asistencia no puede emitirse por adelantado.');
       return;
@@ -228,13 +234,13 @@ const PanelEscuela: React.FC = () => {
     try {
       setGuardandoFacturacion(true);
       setErrorFacturacion(null);
-      const usaAsistencia = configFacturacionForm.plan_calculo_monto === 'asistencia';
+      const usaAsistencia = calculoEfectivo === 'asistencia';
       const { error: guardarError } = await supabase
         .from('configuracion_facturacion')
         .upsert({
           escuela_id: escuelaId,
           plan_momento_emision: configFacturacionForm.plan_momento_emision,
-          plan_calculo_monto: configFacturacionForm.plan_calculo_monto,
+          plan_calculo_monto: calculoEfectivo,
           asistencias_minimo_completo: usaAsistencia
             ? configFacturacionForm.asistencias_minimo_completo
             : null,
@@ -417,15 +423,17 @@ const PanelEscuela: React.FC = () => {
           </div>
         </div>
 
-        <div className="pe-stat-card pe-stat-green">
-          <div className="pe-stat-icon">
-            <UserCheck size={32} />
+        {capsPlan.incluyeAsisport && (
+          <div className="pe-stat-card pe-stat-green">
+            <div className="pe-stat-icon">
+              <UserCheck size={32} />
+            </div>
+            <div>
+              <p className="pe-stat-label">Entrenadores</p>
+              <p className="pe-stat-valor">{stats.entrenadoresActivos}</p>
+            </div>
           </div>
-          <div>
-            <p className="pe-stat-label">Entrenadores</p>
-            <p className="pe-stat-valor">{stats.entrenadoresActivos}</p>
-          </div>
-        </div>
+        )}
 
         <div className="pe-stat-card pe-stat-blue">
           <div className="pe-stat-icon">
@@ -476,14 +484,16 @@ const PanelEscuela: React.FC = () => {
             <p className="pe-acceso-desc">Roles y permisos</p>
           </button>
 
-          {/* Grupos y Horarios → ruta interna */}
-          <button className="pe-acceso-card pe-acceso-green" onClick={() => navigate('/panel-escuela/grupos-horarios')}>
-            <div className="pe-acceso-icon">
-              <Building2 size={32} />
-            </div>
-            <h3 className="pe-acceso-titulo">Grupos y Horarios</h3>
-            <p className="pe-acceso-desc">Configuración general</p>
-          </button>
+          {/* Grupos y Horarios → oculto en SaaSport Lite */}
+          {capsPlan.permiteGruposYHorarios && (
+            <button className="pe-acceso-card pe-acceso-green" onClick={() => navigate('/panel-escuela/grupos-horarios')}>
+              <div className="pe-acceso-icon">
+                <Building2 size={32} />
+              </div>
+              <h3 className="pe-acceso-titulo">Grupos y Horarios</h3>
+              <p className="pe-acceso-desc">Configuración general</p>
+            </button>
+          )}
 
           {/* Registro de Actividad → ruta interna */}
           <button className="pe-acceso-card pe-acceso-red" onClick={() => navigate('/finanzas/registro-actividad')}>
@@ -506,57 +516,38 @@ const PanelEscuela: React.FC = () => {
               <Settings size={32} />
             </div>
             <h3 className="pe-acceso-titulo">Facturación</h3>
-            <p className="pe-acceso-desc">Planes y asistencias</p>
+            <p className="pe-acceso-desc">
+              {capsPlan.permiteCobroPorAsistencias ? 'Planes y asistencias' : 'Emisión de mensualidades'}
+            </p>
           </button>
 
-          {/* Gestión anual → planificación histórica (solo SuperAdmin) */}
-          {perfil?.rol === 'SuperAdministrador' && (
+          {/* Gestión anual → planificación histórica (solo SuperAdmin y planes con Grupos) */}
+          {perfil?.rol === 'SuperAdministrador' && capsPlan.permiteGruposYHorarios && (
             <button className="pe-acceso-card pe-acceso-orange" onClick={() => navigate('/panel-escuela/gestion-anual')}>
               <div className="pe-acceso-icon">
                 <CalendarRange size={32} />
               </div>
               <h3 className="pe-acceso-titulo">Gestión Anual</h3>
-              <p className="pe-acceso-desc">Planificar grupos y profesores</p>
+              <p className="pe-acceso-desc">
+                {capsPlan.permiteProfesorTitular ? 'Planificar grupos y profesores' : 'Planificar grupos y alumnos'}
+              </p>
             </button>
           )}
 
-          {/* Fotos de Asistencia → según servicio adicional contratado en el plan */}
-          {(() => {
-            const tieneAcceso = Boolean(estadoPlan?.addons.fotos_asistencia);
-            const puedeVerPromocion = perfil?.rol === 'Administrador' || perfil?.rol === 'SuperAdministrador';
-            const mensajePromocion = 'solicita su activación desde $us 5 mensuales';
-            return (
-              <button
-                className={`pe-acceso-card pe-acceso-purple${!tieneAcceso ? ' pe-acceso-bloqueado' : ''}`}
-                onClick={() => tieneAcceso ? navigate('/panel-escuela/fotos-asistencia') : undefined}
-                disabled={!tieneAcceso}
-                title={tieneAcceso ? 'Ver fotos grupales de asistencia' : (puedeVerPromocion ? mensajePromocion : 'Funcionalidad no disponible en tu plan actual')}
-                style={!tieneAcceso ? { opacity: 0.45, cursor: 'not-allowed', filter: 'grayscale(0.3)' } : {}}
-              >
-                <div className="pe-acceso-icon" style={{ position: 'relative' }}>
-                  <Camera size={32} />
-                  {!tieneAcceso && (
-                    <div style={{
-                      position: 'absolute',
-                      bottom: '-4px',
-                      right: '-4px',
-                      background: 'var(--surface)',
-                      borderRadius: '50%',
-                      padding: '2px',
-                      lineHeight: 0,
-                      border: '1px solid var(--border)',
-                    }}>
-                      <Lock size={11} style={{ color: 'var(--text-tertiary)' }} />
-                    </div>
-                  )}
-                </div>
-                <h3 className="pe-acceso-titulo">Fotos Asistencia</h3>
-                <p className="pe-acceso-desc">
-                  {tieneAcceso ? 'Respaldo fotográfico' : 'No disponible en tu plan'}
-                </p>
-              </button>
-            );
-          })()}
+          {/* Fotos de Asistencia → visible únicamente si el plan incluye AsiSport y el addon activo */}
+          {capsPlan.permiteFotosAsistencia && (
+            <button
+              className="pe-acceso-card pe-acceso-purple"
+              onClick={() => navigate('/panel-escuela/fotos-asistencia')}
+              title="Ver fotos grupales de asistencia"
+            >
+              <div className="pe-acceso-icon">
+                <Camera size={32} />
+              </div>
+              <h3 className="pe-acceso-titulo">Fotos Asistencia</h3>
+              <p className="pe-acceso-desc">Respaldo fotográfico</p>
+            </button>
+          )}
 
         </div>
       </div>
@@ -761,7 +752,11 @@ const PanelEscuela: React.FC = () => {
                 <div className="form-campo">
                   <label>Cálculo del monto</label>
                   <select
-                    value={configFacturacionForm.plan_calculo_monto}
+                    value={
+                      !capsPlan.permiteCobroPorAsistencias && configFacturacionForm.plan_calculo_monto === 'asistencia'
+                        ? 'fijo'
+                        : configFacturacionForm.plan_calculo_monto
+                    }
                     onChange={(e) => {
                       const calculo = e.target.value as ConfiguracionFacturacion['plan_calculo_monto'];
                       setConfigFacturacionForm({
@@ -779,11 +774,13 @@ const PanelEscuela: React.FC = () => {
                   >
                     <option value="manual">Manual</option>
                     <option value="fijo">Mensualidad de la ficha</option>
-                    <option value="asistencia">Según asistencia</option>
+                    {capsPlan.permiteCobroPorAsistencias && (
+                      <option value="asistencia">Según asistencia</option>
+                    )}
                   </select>
                 </div>
 
-                {configFacturacionForm.plan_calculo_monto === 'asistencia' && (
+                {capsPlan.permiteCobroPorAsistencias && configFacturacionForm.plan_calculo_monto === 'asistencia' && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.75rem', alignItems: 'start' }}>
                     <div style={{ display: 'grid', gap: '0.75rem' }}>
                       <div className="form-campo">
