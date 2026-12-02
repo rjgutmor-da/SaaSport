@@ -1,6 +1,7 @@
 /** Modal de creación y edición de alumno adaptado al plan de la escuela. */
-import React, { useEffect, useMemo, useState } from 'react';
-import { X, UserPlus, Edit2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X, UserPlus, Edit2, Users } from 'lucide-react';
+import BuscadorHermano from './BuscadorHermano';
 import AdvertenciaAlumnoDuplicado from './AdvertenciaAlumnoDuplicado';
 import SelectorFotoAlumno from './SelectorFotoAlumno';
 import { useAlumnoDuplicado } from '../../hooks/useAlumnoDuplicado';
@@ -48,6 +49,17 @@ interface ModalFormularioAlumnoProps {
   }) => void;
 }
 
+const datosFamiliares = (alumno: AlumnoListadoSaaSport) => ({
+  apellidos: alumno.apellidos || '',
+  nombre_padre: alumno.nombre_padre || '',
+  telefono_padre: alumno.telefono_padre || '',
+  nombre_madre: alumno.nombre_madre || '',
+  telefono_madre: alumno.telefono_madre || '',
+  whatsapp_preferido: alumno.whatsapp_preferido || 'padre',
+  colegio: alumno.colegio || '',
+  direccion: alumno.direccion || '',
+});
+
 const estadoInicialFormulario = (
   alumnoEditar: AlumnoListadoSaaSport | null | undefined,
   sucursalDefecto: string,
@@ -55,17 +67,10 @@ const estadoInicialFormulario = (
   if (alumnoEditar) {
     return {
       nombres: alumnoEditar.nombres || '',
-      apellidos: alumnoEditar.apellidos || '',
+      ...datosFamiliares(alumnoEditar),
       fecha_nacimiento: alumnoEditar.fecha_nacimiento || '',
       carnet_identidad: alumnoEditar.carnet_identidad || '',
       es_arquero: Boolean(alumnoEditar.es_arquero),
-      nombre_padre: alumnoEditar.nombre_padre || '',
-      telefono_padre: alumnoEditar.telefono_padre || '',
-      nombre_madre: alumnoEditar.nombre_madre || '',
-      telefono_madre: alumnoEditar.telefono_madre || '',
-      whatsapp_preferido: alumnoEditar.whatsapp_preferido || 'padre',
-      colegio: alumnoEditar.colegio || '',
-      direccion: alumnoEditar.direccion || '',
       mensualidad:
         alumnoEditar.mensualidad !== null && alumnoEditar.mensualidad !== undefined
           ? String(alumnoEditar.mensualidad)
@@ -133,6 +138,9 @@ const ModalFormularioAlumno: React.FC<ModalFormularioAlumnoProps> = ({
   const [erroresCampo, setErroresCampo] = useState<Record<string, string>>({});
   const [errorGeneral, setErrorGeneral] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const [buscarHermano, setBuscarHermano] = useState(false);
+  const [nombreHermano, setNombreHermano] = useState('');
+  const nombresRef = useRef<HTMLInputElement>(null);
 
   const {
     advertenciaDuplicado,
@@ -152,6 +160,8 @@ const ModalFormularioAlumno: React.FC<ModalFormularioAlumnoProps> = ({
   useEffect(() => {
     if (!visible) return;
     setFormData(estadoInicialFormulario(alumnoEditar, sucursalDefecto));
+    setBuscarHermano(false);
+    setNombreHermano('');
     setArchivoFoto(null);
     setErroresCampo({});
     setErrorGeneral(null);
@@ -215,6 +225,20 @@ const ModalFormularioAlumno: React.FC<ModalFormularioAlumnoProps> = ({
         return copia;
       });
     }
+  };
+
+  const seleccionarHermano = (alumno: AlumnoListadoSaaSport) => {
+    setFormData(prev => ({ ...prev, ...datosFamiliares(alumno) }));
+    setErroresCampo(prev => {
+      const pendientes = { ...prev };
+      if (alumno.apellidos) delete pendientes.apellidos;
+      if (alumno.nombre_padre || alumno.nombre_madre) delete pendientes.representante;
+      return pendientes;
+    });
+    setErrorGeneral(null);
+    setNombreHermano(`${alumno.nombres} ${alumno.apellidos}`);
+    setBuscarHermano(false);
+    nombresRef.current?.focus();
   };
 
   const validarFormulario = (): boolean => {
@@ -322,13 +346,30 @@ const ModalFormularioAlumno: React.FC<ModalFormularioAlumnoProps> = ({
         <form onSubmit={manejarEnvio} className="cxc-modal-form alumno-form-cuerpo">
           {/* 1. Datos del Alumno */}
           <section className="alumno-form-seccion">
-            <h3 className="alumno-form-subtitulo">Datos del Alumno</h3>
+            <div className="alumno-form-subtitulo alumno-form-encabezado">
+              <h3>Datos del Alumno</h3>
+              {!esEdicion && (
+                <button type="button" className="alumno-hermano-btn" disabled={guardando}
+                  aria-expanded={buscarHermano} onClick={() => setBuscarHermano(abierto => !abierto)}>
+                  <Users size={16} aria-hidden="true" />
+                  {nombreHermano ? 'Cambiar hermano' : 'Agregar hermano'}
+                </button>
+              )}
+            </div>
+            {!esEdicion && buscarHermano && (
+              <BuscadorHermano escuelaId={escuelaId} usuarioId={usuarioId} sucursalId={sucursalBloqueadaId}
+                disabled={guardando} onSeleccionar={seleccionarHermano} />
+            )}
+            {!esEdicion && nombreHermano && (
+              <p className="alumno-hermano-ayuda" role="status">Datos familiares copiados de <strong>{nombreHermano}</strong>.</p>
+            )}
             <div className="modal-form-grid">
               <div className="form-campo">
                 <label>Nombres *</label>
                 <input
                   type="text"
                   value={formData.nombres}
+                  ref={nombresRef}
                   onChange={e => actualizarCampo('nombres', e.target.value)}
                   placeholder="Ej: Juan Carlos"
                   disabled={guardando}

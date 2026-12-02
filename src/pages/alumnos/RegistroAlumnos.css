@@ -259,6 +259,82 @@
   color: var(--danger);
 }
 
+.alumno-form-encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.alumno-form-encabezado h3 {
+  font: inherit;
+  margin: 0;
+}
+
+.alumno-hermano-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--success);
+  border-radius: var(--radius-md);
+  color: color-mix(in srgb, var(--success) 52%, var(--text-primary));
+  background: var(--success-bg);
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: background 180ms, color 180ms, transform 180ms;
+}
+
+.alumno-hermano-btn:hover,
+.alumno-hermano-btn[aria-expanded='true'] {
+  background: var(--success);
+  color: #0a0a0a;
+}
+
+.alumno-hermano-btn:active { transform: scale(0.98); }
+
+.alumno-hermano-buscador {
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.alumno-hermano-buscador .alumnos-busqueda-input-wrap { min-width: 0; }
+.alumno-hermano-buscador input.alumnos-busqueda-input { padding-left: 2.3rem; }
+
+.alumno-hermano-ayuda {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.alumno-hermano-resultados {
+  list-style: none;
+  max-height: 13rem;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+}
+
+.alumno-hermano-resultados button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+  padding: 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  color: var(--text-primary);
+}
+
+.alumno-hermano-resultados small { color: var(--text-secondary); }
+.alumno-hermano-resultados button:hover,
+.alumno-hermano-resultados button:focus-visible { background: var(--success-bg); }
+
 .alumno-checkbox-arquero {
   display: inline-flex !important;
   align-items: center;
