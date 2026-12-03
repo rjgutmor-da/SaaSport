@@ -76,6 +76,15 @@ export const AuthProviderSaaSport = ({ children }: { children: ReactNode }) => {
   // Refs para evitar loops de carga innecesarios en onAuthStateChange
   const inicializado = useRef(false);
   const procesandoId = useRef<string | null>(null);
+  const validandoSesion = useRef(false);
+
+  const limpiarEstadoSesion = () => {
+    setSession(null);
+    setPerfil(null);
+    setEscuela(null);
+    definirSimboloMoneda('Bs');
+    procesandoId.current = null;
+  };
 
   /** Obtener perfil y escuela activa con timeout de seguridad */
   const cargarPerfil = async (userId: string): Promise<void> => {
@@ -161,17 +170,10 @@ export const AuthProviderSaaSport = ({ children }: { children: ReactNode }) => {
         } catch (error) {
           console.error('[Auth] Sesión no autorizada:', error);
           await supabase.auth.signOut({ scope: 'local' });
-          setSession(null);
-          setPerfil(null);
-          setEscuela(null);
-          definirSimboloMoneda('Bs');
-          procesandoId.current = null;
+          limpiarEstadoSesion();
         }
       } else {
-        setPerfil(null);
-        setEscuela(null);
-        definirSimboloMoneda('Bs');
-        procesandoId.current = null;
+        limpiarEstadoSesion();
       }
 
       setCargando(false);
@@ -184,34 +186,50 @@ export const AuthProviderSaaSport = ({ children }: { children: ReactNode }) => {
     });
 
     const validarSesionActual = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (!data.session) return;
+      if (validandoSesion.current) return;
+      validandoSesion.current = true;
       try {
-        await registerCurrentSaaSportSession(data.session);
-      } catch (error) {
-        console.warn('[Auth] Sesión SaaSport revocada:', error);
-        await supabase.auth.signOut({ scope: 'local' });
+        const { data } = await supabase.auth.getSession();
+        if (!data.session) {
+          // Si otra pestaña cerró la sesión o expiró la cookie compartida, limpiar estado local de inmediato
+          if (procesandoId.current !== null) {
+            console.warn('[Auth] Sesión ausente en almacenamiento local; cerrando vista actual.');
+            limpiarEstadoSesion();
+          }
+          return;
+        }
+        try {
+          await registerCurrentSaaSportSession(data.session);
+        } catch (error) {
+          console.warn('[Auth] Sesión SaaSport revocada:', error);
+          await supabase.auth.signOut({ scope: 'local' });
+          limpiarEstadoSesion();
+        }
+      } finally {
+        validandoSesion.current = false;
       }
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') void validarSesionActual();
     };
+    const onWindowFocus = () => {
+      void validarSesionActual();
+    };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onWindowFocus);
     const heartbeat = window.setInterval(validarSesionActual, 60_000);
 
     return () => {
       subscription.unsubscribe();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onWindowFocus);
       window.clearInterval(heartbeat);
     };
   }, []);
 
   const cerrarSesion = async (): Promise<void> => {
     await supabase.auth.signOut({ scope: 'local' });
-    setPerfil(null);
-    setEscuela(null);
-    definirSimboloMoneda('Bs');
-    setSession(null);
+    limpiarEstadoSesion();
   };
 
   const tieneAcceso = perfil

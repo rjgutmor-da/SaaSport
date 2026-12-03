@@ -214,6 +214,37 @@ export const createUserDirectly = async (escuelaId: string, userData: any): Prom
   if (!userData.nombres?.trim()) throw new Error('El nombre es obligatorio.');
   if (!userData.apellidos?.trim()) throw new Error('Los apellidos son obligatorios.');
 
+  // Verificar sesión activa antes de crear la cuenta en Auth para evitar registros huérfanos
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.access_token) {
+    throw new Error('Tu sesión expiró o se cerró en otra pestaña. Vuelve a iniciar sesión antes de registrar usuarios.');
+  }
+
+  const { data: authActorData, error: authActorError } = await supabase.auth.getUser();
+  if (authActorError || !authActorData?.user) {
+    throw new Error('Tu sesión ya no es válida. Cierra sesión, vuelve a ingresar e inténtalo nuevamente.');
+  }
+
+  // Confirmar permisos del operador en BD antes de ejecutar signUp en Auth
+  const { data: actorPerfil, error: actorPerfilError } = await supabase
+    .from('usuarios')
+    .select('rol, escuela_id, activo')
+    .eq('id', authActorData.user.id)
+    .maybeSingle();
+
+  if (actorPerfilError) {
+    throw new Error('No se pudo verificar tu sesión y permisos actuales. Recarga la página e inténtalo nuevamente.');
+  }
+
+  if (
+    !actorPerfil
+    || !actorPerfil.activo
+    || actorPerfil.escuela_id !== escuelaId
+    || (actorPerfil.rol !== 'Administrador' && actorPerfil.rol !== 'SuperAdministrador')
+  ) {
+    throw new Error('No tienes permisos activos en esta escuela para registrar nuevos usuarios.');
+  }
+
   // Regla de negocio: El rol 'SuperAdministrador' debe ser único por escuela
   if (userData.rol === 'SuperAdministrador') {
     const { data: existingSuperAdmin, error: checkError } = await supabase
@@ -230,7 +261,7 @@ export const createUserDirectly = async (escuelaId: string, userData: any): Prom
     }
   }
 
-  // Importar createClient dinámicamente para instanciar cliente secundario
+  // Importar createClient dinámicamente para instanciar cliente secundario aislado
   const { createClient } = await import('@supabase/supabase-js');
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
   const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -242,7 +273,14 @@ export const createUserDirectly = async (escuelaId: string, userData: any): Prom
   const tempClient = createClient(
     supabaseUrl,
     supabaseAnonKey,
-    { auth: { persistSession: false, autoRefreshToken: false } }
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+        storageKey: 'saasport-temp-signup',
+      },
+    }
   );
 
   const emailLimpio = userData.email.trim().toLowerCase();
