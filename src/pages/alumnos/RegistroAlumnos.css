@@ -138,6 +138,30 @@
   justify-content: center;
 }
 
+.alumnos-th-ficha-financiera {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.alumnos-td-ficha-financiera {
+  text-align: center;
+}
+
+.alumnos-enlace-ficha-financiera {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--secondary) 65%, var(--text-primary));
+}
+
+.alumnos-enlace-ficha-financiera:hover,
+.alumnos-enlace-ficha-financiera:focus-visible {
+  text-decoration: underline;
+}
+
 .alumnos-btn-fila {
   display: inline-flex;
   align-items: center;

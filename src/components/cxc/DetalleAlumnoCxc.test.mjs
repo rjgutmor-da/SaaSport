@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 // Ejecuta el componente real con consultas controlables, sin conectarse a producción.
-function entorno() {
+function entorno(paginaFicha, movil = true) {
   let efecto;
   const escrituras = [];
   const pendientes = [];
@@ -13,14 +13,14 @@ function entorno() {
   const react = {
     useState(inicial) { const i = indice++; return [inicial, valor => escrituras.push({ i, valor })]; },
     useEffect(fn) { efecto = fn; },
-    createElement(type, props) { return { type, props }; },
+    createElement(type, props, ...children) { return { type, props, children }; },
   };
   const supabase = {
     auth: { async getUser() { return { data: { user: { id: 'usuario' } } }; } },
     from(tabla) {
       const q = new Proxy({}, { get(_, propiedad) {
         if (propiedad === 'then') return (resolve, reject) => {
-          if (tabla === 'v_cuentas_cobrar') pendientes.push(resolve);
+          if (tabla === 'alumnos') pendientes.push(resolve);
           else Promise.resolve({ data: tabla === 'usuarios' ? { rol: 'SuperAdministrador', escuela_id: 'escuela' } : [], error: null }).then(resolve, reject);
         };
         return () => q;
@@ -37,7 +37,11 @@ function entorno() {
       if (nombre.endsWith('/supabaseClient')) return { supabase };
       if (nombre.endsWith('/authHelper')) return { useAuthSaaSport: () => ({ escuelaId: 'escuela' }) };
       if (nombre.endsWith('/useConfiguracionCobranza')) return { useConfiguracionCobranza: () => ({ isSuccess: true, data: null }) };
-      if (nombre.endsWith('/useIsMobile')) return { useIsMobile: () => true };
+      if (nombre.endsWith('/useIsMobile')) return { useIsMobile: () => movil };
+      if (nombre.endsWith('/useHistorialFichaCxc')) return {
+        MOVIMIENTOS_POR_PAGINA: 20,
+        useHistorialFichaCxc: () => ({ historial: { data: paginaFicha }, pendientes: [], actualizar() {} }),
+      };
       if (nombre === './useCobroMultiple') return { useCobroMultiple: () => ({ seleccionadas: new Set() }) };
       for (const lib of ['dateUtils', 'moneda', 'cobranzaWhatsApp']) {
         if (nombre.endsWith('/' + lib)) return compilar(`../../lib/${lib}.ts`);
@@ -47,7 +51,10 @@ function entorno() {
     return exports;
   }
   const modulo = compilar('./DetalleAlumnoCxc.tsx', '\nexport { obtenerUrlCobranzaWhatsApp };');
-  return { modulo, pendientes, escrituras, iniciar(props) {
+  return { modulo, pendientes, escrituras, render(props) {
+    const elemento = modulo.default(props);
+    return elemento.type(elemento.props);
+  }, iniciar(props) {
     const elemento = modulo.default(props);
     elemento.type(elemento.props);
     return efecto();
@@ -119,3 +126,55 @@ test('una respuesta atrasada tras cerrar o cambiar alumno no publica datos', asy
   assert.equal(e.escrituras.length, antes);
 });
 
+test('muestra la página solicitada con el resumen completo y permite avanzar', () => {
+  const e = entorno({ total: 43, ingresos: 420, saldo: 250, meses: 3, inicio: '2026-09-12', items: [] }, false);
+  const raiz = e.render(props('Gael'));
+  function buscar(nodo, predicado) {
+    if (!nodo || typeof nodo !== 'object') return undefined;
+    if (predicado(nodo)) return nodo;
+    return (Array.isArray(nodo) ? nodo : nodo.children || []).map(hijo => buscar(hijo, predicado)).find(Boolean);
+  }
+  const nav = buscar(raiz, n => n.type === 'nav' && n.props?.['aria-label'] === 'Páginas de movimientos');
+  assert.ok(nav);
+  assert.equal(buscar(nav, n => n.type === 'button' && n.children.includes('Anterior')).props.disabled, true);
+  const siguiente = buscar(nav, n => n.type === 'button' && n.children.includes('Siguiente'));
+  assert.equal(siguiente.props.disabled, false);
+  siguiente.props.onClick();
+  assert.equal(e.escrituras.at(-1).valor(1), 2);
+  assert.ok(buscar(raiz, n => n.props?.className === 'resumen-valor color-ingreso' && n.children.includes('420,00')));
+});
+
+test('al avanzar se pide una página de historial y la cobranza reúne las deudas de todos sus lotes', async () => {
+  const consultas = [];
+  const llamadas = [];
+  const fuente = fs.readFileSync(new URL('../../hooks/useHistorialFichaCxc.ts', import.meta.url), 'utf8');
+  const js = ts.transpileModule(fuente, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
+  } }).outputText;
+  const exports = {};
+  vm.runInNewContext(js, { exports, require(nombre) {
+    if (nombre === '@tanstack/react-query') return {
+      useQueryClient: () => ({}),
+      useQuery: config => { consultas.push(config); return { data: undefined }; },
+    };
+    return { supabase: { rpc(nombreRpc, parametros) {
+      assert.equal(nombreRpc, 'rpc_pagina_ficha_cxc');
+      llamadas.push(parametros);
+      const inicio = (parametros.p_pagina - 1) * parametros.p_limite;
+      const cantidad = Math.min(parametros.p_limite, 125 - inicio);
+      return { abortSignal: async () => ({ data: {
+        total: 125, items: Array.from({ length: cantidad }, (_, n) => ({ id: inicio + n })),
+      } }) };
+    } } };
+  } });
+  exports.useHistorialFichaCxc('escuela', 'alumno', 'usuario', 2);
+  const signal = new AbortController().signal;
+  const pagina = await consultas[0].queryFn({ signal });
+  assert.equal(pagina.items.length, 20);
+  assert.equal(pagina.items[0].id, 20);
+  const pendientes = await consultas[1].queryFn({ signal });
+  assert.equal(new Set(pendientes.map(c => c.id)).size, 125);
+  assert.deepEqual(llamadas.map(p => [p.p_pagina, p.p_limite, p.p_solo_pendientes]), [
+    [2, 20, false], [1, 100, true], [2, 100, true],
+  ]);
+});

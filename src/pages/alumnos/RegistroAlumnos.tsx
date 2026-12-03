@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   Edit2,
+  FileText,
   GraduationCap,
   Plus,
   RefreshCw,
@@ -25,6 +26,7 @@ import ModalFormularioAlumno, {
   type SucursalOpcion,
 } from '../../components/alumnos/ModalFormularioAlumno';
 import ModalConfirmarArchivoAlumno from '../../components/alumnos/ModalConfirmarArchivoAlumno';
+import DetalleAlumnoCxc, { type AlumnoFichaCxc } from '../../components/cxc/DetalleAlumnoCxc';
 import NotaServicios from '../../components/cxc/NotaServicios';
 import type {
   AlumnoListadoSaaSport,
@@ -97,6 +99,7 @@ const RegistroAlumnos: React.FC = () => {
   const sucursalBloqueada = getDataScope(perfil?.rol) === 'branch' && Boolean(sucursalId);
   const puedeArchivarYRestaurar =
     perfil?.rol === 'SuperAdministrador' || perfil?.rol === 'Administrador';
+  const puedeVerFichaFinanciera = Boolean(escuelaId) && can(perfil?.rol, 'finance.cxc.view');
   const puedeEditarNotaIngreso = can(perfil?.rol, 'finance.cxc.edit');
 
   const sucursalesEscuela = useMemo(
@@ -171,6 +174,7 @@ const RegistroAlumnos: React.FC = () => {
   const [modalFormularioAbierto, setModalFormularioAbierto] = useState(false);
   const [alumnoEditar, setAlumnoEditar] = useState<AlumnoListadoSaaSport | null>(null);
   const [alumnoArchivar, setAlumnoArchivar] = useState<AlumnoListadoSaaSport | null>(null);
+  const [alumnoFichaFinanciera, setAlumnoFichaFinanciera] = useState<AlumnoFichaCxc | null>(null);
   const [notaIngresoPendiente, setNotaIngresoPendiente] = useState<NotaIngresoBorrador | null>(null);
   const [notaIngresoGuardada, setNotaIngresoGuardada] = useState(false);
   const [restaurandoId, setRestaurandoId] = useState<string | null>(null);
@@ -197,6 +201,11 @@ const RegistroAlumnos: React.FC = () => {
     setAviso(null);
     setAlumnoEditar(alumno);
     setModalFormularioAbierto(true);
+  };
+
+  const abrirFichaFinanciera = (alumno: AlumnoListadoSaaSport) => {
+    if (!escuelaId || !puedeVerFichaFinanciera) return;
+    setAlumnoFichaFinanciera({ ...alumno, alumno_id: alumno.id, escuela_id: escuelaId });
   };
 
   const manejarAlumnoGuardado = async ({
@@ -589,6 +598,9 @@ const RegistroAlumnos: React.FC = () => {
                 <th className="cxc-th cxc-th-sucursal">Sucursal</th>
                 {!esSaaSportLite && <th className="cxc-th cxc-th-sucursal">Grupo</th>}
                 <th className="cxc-th">Contacto Principal</th>
+                {puedeVerFichaFinanciera && (
+                  <th scope="col" className="cxc-th alumnos-th-ficha-financiera">Ficha financiera</th>
+                )}
                 <th className="cxc-th cxc-th-monto">Mensualidad</th>
                 <th className="cxc-th cxc-th-monto">Saldo CxC</th>
                 <th className="cxc-th cxc-th-acciones">Acciones</th>
@@ -651,6 +663,21 @@ const RegistroAlumnos: React.FC = () => {
                         {telefonoContactoPrincipal(alumno)}
                       </div>
                     </td>
+
+                    {puedeVerFichaFinanciera && (
+                      <td className="cxc-td alumnos-td-ficha-financiera">
+                        <button
+                          type="button"
+                          className="alumnos-enlace-ficha-financiera"
+                          aria-haspopup="dialog"
+                          aria-label={`Ver ficha financiera de ${alumno.nombres} ${alumno.apellidos}`}
+                          onClick={() => abrirFichaFinanciera(alumno)}
+                        >
+                          <FileText size={14} aria-hidden="true" />
+                          Ver ficha
+                        </button>
+                      </td>
+                    )}
 
                     <td className="cxc-td" style={{ textAlign: 'right', fontWeight: 600 }}>
                       {alumno.mensualidad !== null && alumno.mensualidad !== undefined
@@ -741,6 +768,16 @@ const RegistroAlumnos: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+
+      {puedeVerFichaFinanciera && alumnoFichaFinanciera?.escuela_id === escuelaId && (
+        <DetalleAlumnoCxc
+          alumno={alumnoFichaFinanciera}
+          visible
+          cargarResumen
+          onCerrar={() => setAlumnoFichaFinanciera(null)}
+          onActualizar={() => void invalidarAlumnos()}
+        />
       )}
 
       {/* Modal Crear / Editar Alumno */}

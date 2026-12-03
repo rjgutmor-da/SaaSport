@@ -1,3 +1,4 @@
+import { MOVIMIENTOS_POR_PAGINA, useHistorialFichaCxc } from '../../hooks/useHistorialFichaCxc';
 import { useAuthSaaSport } from '../../lib/authHelper';
 import { useConfiguracionCobranza } from '../../hooks/useConfiguracionCobranza';
 import { resolverParrafoCobranza, resolverSaludoCobranza, ordenarDeudasCobranza } from '../../lib/cobranzaWhatsApp';
@@ -9,7 +10,7 @@ import { resolverParrafoCobranza, resolverSaludoCobranza, ordenarDeudasCobranza 
 import { simboloMoneda } from '../../lib/moneda';
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
-import type { AlumnoDeuda, CuentaCobrar, CxcDetalle, LineaNota } from '../../types/cxc';
+import type { AlumnoDeuda, CuentaCobrar } from '../../types/cxc';
 import type { CajaBanco } from '../../types/finanzas';
 import { 
   AlertCircle, Check, CreditCard, Pencil, Ban, MessageCircle, X, 
@@ -28,9 +29,20 @@ import { can } from '../../config/roles';
 import { esObservacionAnticipoAutomatica } from '../../lib/cxcUtils';
 import { confirmarMovimientoEnPeriodoConciliado } from '../../lib/conciliacion';
 
+export type AlumnoFichaCxc = Pick<AlumnoDeuda,
+  'alumno_id' | 'escuela_id' | 'nombres' | 'apellidos' | 'sucursal_nombre' |
+  'nombre_padre' | 'telefono_padre' | 'nombre_madre' | 'telefono_madre' | 'whatsapp_preferido' |
+  'archivado' | 'fecha_inicio_consolidada' | 'total_ingresos_historico' | 'cantidad_meses_actividad'
+> & {
+  sub?: number | null;
+  horario_hora?: string | null;
+  entrenador_nombre?: string | null;
+};
+
 interface DetalleAlumnoProps {
-  alumno: AlumnoDeuda | null;
+  alumno: AlumnoFichaCxc | null;
   visible: boolean;
+  cargarResumen?: boolean;
   onCerrar: () => void;
   onActualizar: () => void;
 }
@@ -98,7 +110,7 @@ const obtenerDescripcionCobranza = (
   return yaIncluyePeriodo ? descripcion : descripcion + ' (' + periodosUnicos.join(', ') + ')';
 };
 
-const obtenerContactoCobranza = (alumno: AlumnoDeuda): ContactoCobranza | null => {
+const obtenerContactoCobranza = (alumno: AlumnoFichaCxc): ContactoCobranza | null => {
   const contactoPadre: ContactoCobranza = {
     telefono: alumno.telefono_padre,
     nombre: alumno.nombre_padre,
@@ -120,7 +132,7 @@ const obtenerContactoCobranza = (alumno: AlumnoDeuda): ContactoCobranza | null =
 };
 
 const obtenerUrlCobranzaWhatsApp = (
-  alumno: AlumnoDeuda,
+  alumno: AlumnoFichaCxc,
   cxcs: CuentaCobrar[],
   detallesPorCuenta: Record<string, DetalleItemCobranza[]>,
   parrafoFinal: string | null,
@@ -164,17 +176,29 @@ const obtenerMensajeErrorCobro = (error: unknown): string => {
 };
 
 const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
-  alumno, visible, onCerrar, onActualizar
+  alumno, visible, cargarResumen = false, onCerrar, onActualizar
 }) => {
-  const { escuelaId: escuelaCobranzaId } = useAuthSaaSport();
+  const { escuelaId: escuelaCobranzaId, session } = useAuthSaaSport();
   const configCobranza = useConfiguracionCobranza(escuelaCobranzaId, visible);
   const isMobile = useIsMobile();
   const esArchivado = !!alumno?.archivado;
-  const [cxcs, setCxcs] = useState<CuentaCobrar[]>([]);
-  const cobroMultiple = useCobroMultiple(cxcs);
-  const [detalles, setDetalles] = useState<Record<string, CxcDetalle[]>>({});
-  const [cargando, setCargando] = useState(true);
-  const [cobranzaLista, setCobranzaLista] = useState(false);
+  const [pagina, setPagina] = useState(1);
+  const { historial, pendientes, errorPendientes, actualizar } = useHistorialFichaCxc(
+    alumno?.escuela_id ?? '', alumno?.alumno_id ?? '', session?.user.id, pagina,
+  );
+  const cxcs = historial.data?.items ?? [];
+  const totalPaginas = Math.max(1, Math.ceil((historial.data?.total ?? 0) / MOVIMIENTOS_POR_PAGINA));
+  const cobroMultiple = useCobroMultiple(pendientes ?? []);
+  const [errorContexto, setErrorContexto] = useState(false);
+  const [datosGrupo, setDatosGrupo] = useState<{ entrenador_nombre: string; horario_hora: string | null }>();
+  const cobranzaLista = pendientes !== undefined && !errorPendientes && !errorContexto;
+  const hayDeuda = cobranzaLista && pendientes?.some(c => !c.es_anticipo);
+  const detallesPendientes = Object.fromEntries((pendientes ?? []).map(c => [c.id, c.items_nota]));
+  const anticiposDisponibles = (pendientes ?? []).filter(c => c.es_anticipo);
+
+  useEffect(() => {
+    if (historial.data && pagina > totalPaginas) setPagina(totalPaginas);
+  }, [historial.data, pagina, totalPaginas]);
   const [expandida, setExpandida] = useState<string | null>(null);
   const [modalNotaVisible, setModalNotaVisible] = useState(false);
   const [modoModal, setModoModal] = useState<'ver' | 'editar' | 'crear'>('crear');
@@ -207,8 +231,6 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
   const [devolucionExito, setDevolucionExito] = useState<string | null>(null);
 
   const [mensajePagoWA, setMensajePagoWA] = useState<{ texto: string; telefono: string } | null>(null);
-  const [historialCobros, setHistorialCobros] = useState<Record<string, any[]>>({});
-  const [anticiposDisponibles, setAnticiposDisponibles] = useState<any[]>([]);
   const [usarAnticipo, setUsarAnticipo] = useState(false);
   const [anticipoId, setAnticipoId] = useState('');
   const [mostrarNotaAnticipo, setMostrarNotaAnticipo] = useState(false);
@@ -219,20 +241,21 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
   // Modal Ver/Editar Nota completa
   const [verNotaId, setVerNotaId] = useState<string | null>(null);
   const [editarNotaId, setEditarNotaId] = useState<string | null>(null);
-  const [detallesItems, setDetallesItems] = useState<Record<string, any[]>>({});
 
   const [refreshKey, setRefreshKey] = useState(0);
   const [montoMensualidad, setMontoMensualidad] = useState<number | null>(null);
   const [observacionesAlumno, setObservacionesAlumno] = useState<string | null>(null);
-  const triggerRefresh = () => setRefreshKey(prev => prev + 1);
+  const triggerRefresh = () => {
+    void actualizar();
+    setRefreshKey(prev => prev + 1);
+  };
 
   useEffect(() => {
     if (!visible || !alumno) return;
 
     let vigente = true;
     const cargar = async () => {
-      setCargando(true);
-      setCobranzaLista(false);
+      setErrorContexto(false);
       const { data: { user } } = await supabase.auth.getUser();
       if (!vigente) return;
       let esAdmin = false;
@@ -253,13 +276,16 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
         qCuentas = qCuentas.or(`sucursal_id.eq.${userSucursal},sucursal_id.is.null`);
       }
 
-      const [resCxc, resCuentas, resAlumno, resCat] = await Promise.all([
-        supabase.from('v_cuentas_cobrar').select('*')
-          .eq('alumno_id', alumno.alumno_id)
-          .order('fecha_emision', { ascending: false })
-          .order('created_at', { ascending: false }),
+      const consultaAlumno = cargarResumen
+        ? supabase.from('v_alumnos')
+          .select('mensualidad, observaciones, horario_hora, profesor_nombres, profesor_apellidos')
+          .eq('id', alumno.alumno_id).eq('escuela_id', alumno.escuela_id).single()
+        : supabase.from('alumnos').select('mensualidad, observaciones')
+          .eq('id', alumno.alumno_id).eq('escuela_id', alumno.escuela_id).single();
+
+      const [resCuentas, resAlumno, resCat] = await Promise.all([
         qCuentas.order('nombre'),
-        supabase.from('alumnos').select('mensualidad, observaciones').eq('id', alumno.alumno_id).single(),
+        consultaAlumno,
         supabase.from('catalogo_items')
           .select('*')
           .eq('activo', true)
@@ -270,93 +296,32 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
       ]);
 
       if (!vigente) return;
-      if (resCxc.error) throw resCxc.error;
-      const rawCxcs = (resCxc.data as unknown as CuentaCobrar[]) ?? [];
-      // Mostrar primero la fecha de emisión más reciente, igual que en la tabla.
-      const ordenadas = [...rawCxcs].sort((a, b) => {
-        const fechaA = a.fecha_emision || a.created_at || '';
-        const fechaB = b.fecha_emision || b.created_at || '';
-        if (fechaB !== fechaA) return fechaB.localeCompare(fechaA);
-        return (b.created_at || '').localeCompare(a.created_at || '');
-      });
-
-      setCxcs(ordenadas);
+      if (resAlumno.error) throw resAlumno.error;
+      if (resCuentas.error) throw resCuentas.error;
+      if (resCat.error) throw resCat.error;
       setCuentasCobro(resCuentas.data ?? []);
       setMontoMensualidad(resAlumno.data?.mensualidad !== null && resAlumno.data?.mensualidad !== undefined ? resAlumno.data.mensualidad : null);
       setObservacionesAlumno(resAlumno.data?.observaciones || null);
       setCatalogo(resCat.data ?? []);
 
-      
-      const cxcIds = ordenadas.map(c => c.id);
-      if (cxcIds.length > 0) {
-        // Cargar cobros
-        const { data: todosCobros } = await supabase
-          .from('cobros_aplicados')
-          .select('*, cajas_bancos(nombre)')
-          .in('cuenta_cobrar_id', cxcIds)
-          .order('fecha', { ascending: false });
-
-        if (!vigente) return;
-        const historyMap: Record<string, any[]> = {};
-        todosCobros?.forEach(cobro => {
-          if (!historyMap[cobro.cuenta_cobrar_id]) historyMap[cobro.cuenta_cobrar_id] = [];
-          historyMap[cobro.cuenta_cobrar_id].push({ ...cobro, caja_nombre: cobro.cajas_bancos?.nombre });
+      if (cargarResumen && resAlumno.data) {
+        const datos = resAlumno.data as { profesor_nombres?: string; profesor_apellidos?: string; horario_hora?: string };
+        setDatosGrupo({
+          entrenador_nombre: [datos.profesor_nombres, datos.profesor_apellidos].join(' ').trim(),
+          horario_hora: datos.horario_hora ?? null,
         });
-        setHistorialCobros(historyMap);
-
-        // Cargar detalle de ítems por nota (concepto + detalle visible)
-        const consultaItems = await supabase
-          .from('cxc_detalle')
-          .select('cuenta_cobrar_id, catalogo_item_id, cantidad, precio_unitario, periodo_meses, detalle_extra, ciclo_inicio, ciclo_fin, periodo_estadistico, catalogo_items!inner(nombre)')
-          .in('cuenta_cobrar_id', cxcIds);
-
-        if (!vigente) return;
-        let todosItems: any[] | null = consultaItems.data as any[] | null;
-        if (consultaItems.error) {
-          // Compatibilidad durante el despliegue escalonado de las columnas de ciclo.
-          // Un campo ausente no debe ocultar también los meses y torneos históricos.
-          const consultaItemsLegacy = await supabase
-            .from('cxc_detalle')
-            .select('cuenta_cobrar_id, catalogo_item_id, cantidad, precio_unitario, periodo_meses, detalle_extra, catalogo_items!inner(nombre)')
-            .in('cuenta_cobrar_id', cxcIds);
-
-          if (!vigente) return;
-          if (consultaItemsLegacy.error) {
-            throw consultaItemsLegacy.error;
-          } else {
-            todosItems = consultaItemsLegacy.data as any[] | null;
-          }
-        }
-
-        const itemsMap: Record<string, any[]> = {};
-        todosItems?.forEach((item: any) => {
-          if (!itemsMap[item.cuenta_cobrar_id]) itemsMap[item.cuenta_cobrar_id] = [];
-          itemsMap[item.cuenta_cobrar_id].push({ ...item, item_nombre: item.catalogo_items?.nombre });
-        });
-        setDetallesItems(itemsMap);
-      } else {
-        setDetallesItems({});
-        setHistorialCobros({});
       }
-      setCobranzaLista(true);
-
-      const { data: resAnt } = await supabase.from('v_cuentas_cobrar')
-        .select('*').eq('alumno_id', alumno.alumno_id).eq('es_anticipo', true).gt('saldo_pendiente', 0);
-      if (!vigente) return;
-      setAnticiposDisponibles(resAnt || []);
-      setCargando(false);
     };
     void cargar().catch(error => {
       if (!vigente) return;
       console.error('No se pudo cargar la ficha de cobranza:', error);
-      setCobranzaLista(false);
-      setCargando(false);
+      setErrorContexto(true);
     });
 
     setUsarAnticipo(false); setAnticipoId('');
     setCobroCxcId(null); setDevolucionCxcId(null); setExpandida(null); setMensajePagoWA(null);
     return () => { vigente = false; };
-  }, [visible, alumno, refreshKey]);
+  }, [visible, alumno, refreshKey, cargarResumen]);
 
   const abrirCobroMultiple = () => {
     setCobroError(null);
@@ -425,7 +390,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
 
         // Validar que la fecha del pago no sea anterior a la de emisión de ninguna de las notas seleccionadas
         for (const item of cobrosPayload) {
-          const nota = cxcs.find(c => c.id === item.cuenta_cobrar_id);
+          const nota = pendientes?.find(c => c.id === item.cuenta_cobrar_id);
           if (nota) {
             const fNota = nota.fecha_emision;
             const fNotaSoloFecha = fNota ? fNota.split('T')[0] : '';
@@ -724,11 +689,16 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
 
   if (!visible || !alumno) return null;
 
+  const resumen = datosGrupo ?? alumno;
+
   return (
     <>
       <div className="cxc-modal-overlay" onClick={onCerrar}>
         <div 
           className="cxc-modal cxc-modal--detalle cxc-modal--wide" 
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ficha financiera de ${alumno.nombres} ${alumno.apellidos}`}
           onClick={e => e.stopPropagation()}
           style={isMobile ? {
             background: '#000000',
@@ -765,7 +735,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                       <MapPin size={12} style={{ color: '#f87171' }} /> {alumno.sucursal_nombre || 'Sede'}
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
-                      <User size={12} style={{ color: '#4ade80' }} /> {alumno.entrenador_nombre || 'Entrenador'}
+                      <User size={12} style={{ color: '#4ade80' }} /> {resumen.entrenador_nombre || 'Entrenador'}
                     </span>
                     <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
                       <Trophy size={12} style={{ color: '#fbbf24' }} /> {alumno.sub ? `Sub-${alumno.sub}` : 'Categoría'}
@@ -788,15 +758,14 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
               {/* Botones de acción lado a lado */}
               <div style={{ display: 'flex', gap: '0.75rem', width: '100%' }}>
                 {(() => {
-                  const totalDeudaNum = cxcs.reduce((s, c) => s + (!(c as any).es_anticipo && Number(c.saldo_pendiente) > 0 && !c.anulada ? Number(c.saldo_pendiente) : 0), 0);
                   return (
                     <button
                       onClick={abrirCobroMultiple}
-                      disabled={totalDeudaNum <= 0}
+                      disabled={!hayDeuda}
                       style={{
                         flex: 1,
-                        background: totalDeudaNum > 0 ? '#10b981' : '#1b2a24',
-                        color: totalDeudaNum > 0 ? '#ffffff' : '#64748b',
+                        background: hayDeuda ? '#10b981' : '#1b2a24',
+                        color: hayDeuda ? '#ffffff' : '#64748b',
                         border: 'none',
                         borderRadius: '10px',
                         padding: '0.75rem',
@@ -806,8 +775,8 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: '0.5rem',
-                        cursor: totalDeudaNum > 0 ? 'pointer' : 'not-allowed',
-                        opacity: totalDeudaNum > 0 ? 1 : 0.6
+                        cursor: hayDeuda ? 'pointer' : 'not-allowed',
+                        opacity: hayDeuda ? 1 : 0.6
                       }}
                     >
                       <DollarSign size={16} /> $ PAGAR
@@ -841,7 +810,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
               {configCobranza.isError && <p role="alert">No se pudo cargar el mensaje de cobranza. <button onClick={() => void configCobranza.refetch()}>Reintentar</button></p>}
               {/* Botón WhatsApp — solo móvil */}
               {(() => {
-                const url = cobranzaLista && configCobranza.isSuccess ? obtenerUrlCobranzaWhatsApp(alumno, cxcs, detallesItems, configCobranza.data) : null;
+                const url = cobranzaLista && configCobranza.isSuccess ? obtenerUrlCobranzaWhatsApp(alumno, pendientes ?? [], detallesPendientes, configCobranza.data) : null;
                 if (!url) return null;
                 return (
                   <a
@@ -883,18 +852,18 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                     <MapPin size={14} style={{ color: '#f87171' }} /> {alumno.sucursal_nombre || 'Sede'}
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <User size={14} style={{ color: '#4ade80' }} /> {alumno.entrenador_nombre || 'Entrenador'}
+                    <User size={14} style={{ color: '#4ade80' }} /> {resumen.entrenador_nombre || 'Entrenador'}
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     <Trophy size={14} style={{ color: '#fbbf24' }} /> {alumno.sub ? `Sub-${alumno.sub}` : 'Categoría'}
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#38bdf8' }}>
-                    <Clock size={14} /> {alumno.horario_hora || '--:--'}
+                    <Clock size={14} /> {resumen.horario_hora || '--:--'}
                   </span>
                   {(() => {
                     const contactoPrincipal = obtenerContactoCobranza(alumno);
                     const telefonoPrincipal = contactoPrincipal?.telefono;
-                    const urlCobranzaWhatsApp = cobranzaLista && configCobranza.isSuccess ? obtenerUrlCobranzaWhatsApp(alumno, cxcs, detallesItems, configCobranza.data) : null;
+                    const urlCobranzaWhatsApp = cobranzaLista && configCobranza.isSuccess ? obtenerUrlCobranzaWhatsApp(alumno, pendientes ?? [], detallesPendientes, configCobranza.data) : null;
                     return (
                       <>
                         <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#a855f7' }}>
@@ -939,8 +908,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
               </div>
               <div style={{ display: 'flex', gap: '0.85rem', alignItems: 'center' }}>
                 {(() => {
-                  const totalDeudaNum = cxcs.reduce((s, c) => s + (!(c as any).es_anticipo && Number(c.saldo_pendiente) > 0 && !c.anulada ? Number(c.saldo_pendiente) : 0), 0);
-                  if (totalDeudaNum > 0) {
+                  if (hayDeuda) {
                     return (
                       <button 
                         onClick={abrirCobroMultiple}
@@ -976,16 +944,26 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                 >
                   <CreditCard size={18} /> ANTICIPOS
                 </button>
-                <button onClick={onCerrar} className="btn-close-circle" style={{ borderRadius: '10px' }}><X size={20}/></button>
+                <button type="button" onClick={onCerrar} aria-label="Cerrar ficha financiera" className="btn-close-circle" style={{ borderRadius: '10px' }}><X size={20}/></button>
               </div>
             </div>
           )}
 
+          {historial.isLoading && (
+            <p role="status" style={{ padding: '1rem 2rem' }}>Cargando ficha financiera…</p>
+          )}
+          {(historial.isError || errorPendientes || errorContexto) && (
+            <div role="alert" style={{ padding: '1rem 2rem', color: 'var(--danger)' }}>
+              No se pudo cargar la ficha financiera.{' '}
+              <button type="button" className="btn-pagi" onClick={triggerRefresh}>Reintentar</button>
+            </div>
+          )}
+
           {/* Ficha Premium de 4 Columnas */}
-          {!isMobile && (
+          {!isMobile && historial.data && (
             <div className="detalle-resumen-premium" style={{ gap: '1.25rem', padding: '1.5rem 2rem' }}>
               {(() => {
-                const totalDeuda = cxcs.reduce((s, c) => s + ((c as any).es_anticipo ? -Number(c.saldo_pendiente) : Number(c.saldo_pendiente)), 0);
+                const totalDeuda = historial.data.saldo;
                 const esSaldoAFavor = totalDeuda < 0;
                 return (
                   <div className="resumen-card" style={{ border: esSaldoAFavor ? '1px solid rgba(74,222,128,0.2)' : '1px solid rgba(248,113,113,0.2)' }}>
@@ -1002,19 +980,19 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
 
               <div className="resumen-card" style={{ border: '1px solid rgba(74,222,128,0.2)' }}>
                 <span className="resumen-label">TOTAL INGRESOS</span>
-                <span className="resumen-valor color-ingreso" style={{ fontSize: '1.8rem' }}>{simboloMoneda()} {fmtMonto(alumno.total_ingresos_historico || 0)}</span>
+                <span className="resumen-valor color-ingreso" style={{ fontSize: '1.8rem' }}>{simboloMoneda()} {fmtMonto(historial.data.ingresos)}</span>
                 <div className="resumen-icon-bg" style={{ opacity: 0.15 }}><Wallet size={28} className="color-ingreso" /></div>
               </div>
 
               <div className="resumen-card" style={{ border: '1px solid rgba(56,189,248,0.2)' }}>
                 <span className="resumen-label">FECHA DE INICIO</span>
-                <span className="resumen-valor color-meses" style={{ fontSize: '1.8rem' }}>{formatFechaCorta(alumno.fecha_inicio_consolidada)}</span>
+                <span className="resumen-valor color-meses" style={{ fontSize: '1.8rem' }}>{formatFechaCorta(historial.data.inicio)}</span>
                 <div className="resumen-icon-bg" style={{ opacity: 0.15 }}><Calendar size={28} className="color-meses" /></div>
               </div>
 
               <div className="resumen-card" style={{ border: '1px solid rgba(56,189,248,0.2)' }}>
                 <span className="resumen-label">MESES DE ACTIVIDAD</span>
-                <span className="resumen-valor" style={{ color: '#38bdf8', fontSize: '1.8rem' }}>{alumno.cantidad_meses_actividad || 0} <small style={{ fontSize: '0.9rem' }}>Meses</small></span>
+                <span className="resumen-valor" style={{ color: '#38bdf8', fontSize: '1.8rem' }}>{historial.data.meses} <small style={{ fontSize: '0.9rem' }}>Meses</small></span>
                 <div className="resumen-icon-bg" style={{ opacity: 0.15 }}><Clock size={28} style={{ color: '#38bdf8' }} /></div>
               </div>
             </div>
@@ -1037,7 +1015,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
 
                         {/* Listado de notas seleccionables */}
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '180px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '6px', padding: '0.5rem', background: 'var(--bg-main)' }}>
-                          {[...cxcs].filter(c => !c.anulada && Number(c.saldo_pendiente) > 0 && !(c as any).es_anticipo).sort((a, b) => new Date(a.fecha_emision || a.created_at).getTime() - new Date(b.fecha_emision || b.created_at).getTime()).map(cxc => {
+                          {[...(pendientes ?? [])].filter(c => !c.anulada && Number(c.saldo_pendiente) > 0 && !(c as any).es_anticipo).sort((a, b) => new Date(a.fecha_emision || a.created_at).getTime() - new Date(b.fecha_emision || b.created_at).getTime()).map(cxc => {
                             const seleccionado = !!cobroMultiple.seleccionados[cxc.id];
                             const montoCxc = cobroMultiple.montos[cxc.id] || '';
                             return (
@@ -1121,7 +1099,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                         const saldoVal = Number(cxc.saldo_pendiente);
                         const isDeudor = saldoVal > 0;
                         const isAnticipo = (cxc as any).es_anticipo;
-                        const itemsDeLaNota = detallesItems[cxc.id] || [];
+                        const itemsDeLaNota = cxc.items_nota;
                         
                         return (
                           <tr 
@@ -1245,7 +1223,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
 
                             {/* Grid/List of selectable notes with customized amounts */}
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.75rem', background: 'var(--bg-main)', padding: '0.75rem', borderRadius: '8px', border: '1px solid var(--border)', maxHeight: '180px', overflowY: 'auto' }}>
-                              {[...cxcs].filter(c => !c.anulada && Number(c.saldo_pendiente) > 0 && !(c as any).es_anticipo).sort((a, b) => new Date(a.fecha_emision || a.created_at).getTime() - new Date(b.fecha_emision || b.created_at).getTime()).map(cxc => {
+                              {[...(pendientes ?? [])].filter(c => !c.anulada && Number(c.saldo_pendiente) > 0 && !(c as any).es_anticipo).sort((a, b) => new Date(a.fecha_emision || a.created_at).getTime() - new Date(b.fecha_emision || b.created_at).getTime()).map(cxc => {
                                 const seleccionado = !!cobroMultiple.seleccionados[cxc.id];
                                 const montoCxc = cobroMultiple.montos[cxc.id] || '';
                                 return (
@@ -1304,9 +1282,9 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                   {cxcs.map(cxc => {
                     const isCobro = cobroCxcId === cxc.id;
                     const isAnticipo = (cxc as any).es_anticipo;
-                    const itemsDeLaNota = detallesItems[cxc.id] || [];
+                    const itemsDeLaNota = cxc.items_nota;
                     const cobrado = Number(cxc.monto_total) - Number(cxc.saldo_pendiente);
-                    const ultimoPago = historialCobros[cxc.id]?.[0];
+                    const ultimoPago = cxc.ultimo_pago;
                     
                     return (
                       <React.Fragment key={cxc.id}>
@@ -1398,7 +1376,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                           </td>
                           {!isMobile && (
                             <td style={{ padding: '0.5rem 0.75rem', verticalAlign: 'middle', border: '1px solid var(--border)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                              {ultimoPago ? formatFecha(ultimoPago.fecha) : '—'}
+                              {ultimoPago ? formatFecha(ultimoPago) : '—'}
                             </td>
                           )}
                           {!isMobile && (
@@ -1407,7 +1385,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
                                 <button onClick={() => setVerNotaId(cxc.id)} className="btn-compact-action" title="Ver"><Eye size={14} /></button>
                                 {!cxc.anulada && puedeEditar() && (
                                   <button onClick={() => { 
-                                    const lines = detallesItems[cxc.id] || [];
+                                    const lines = cxc.items_nota;
                                     setCxcParaEditar({ 
                                       ...cxc, 
                                       lineas: lines.map(l => ({
@@ -1558,6 +1536,15 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
               </table>
             )}
           </div>
+          {historial.data && totalPaginas > 1 && (
+            <nav className="cxc-paginacion" aria-label="Páginas de movimientos">
+              <button type="button" className="btn-pagi" disabled={pagina <= 1 || !!cobroCxcId || !!devolucionCxcId}
+                onClick={() => setPagina(p => p - 1)}>Anterior</button>
+              <span className="pagi-info" aria-live="polite">Página {pagina} de {totalPaginas}</span>
+              <button type="button" className="btn-pagi" disabled={pagina >= totalPaginas || !!cobroCxcId || !!devolucionCxcId}
+                onClick={() => setPagina(p => p + 1)}>Siguiente</button>
+            </nav>
+          )}
         </div>
       </div>
 
@@ -1629,7 +1616,7 @@ const FichaAlumnoCxc: React.FC<DetalleAlumnoProps> = ({
           const cxc = cxcs.find(c => c.id === verNotaId);
           if (cxc) {
             setVerNotaId(null);
-            const lines = detallesItems[cxc.id] || [];
+            const lines = cxc.items_nota;
             setCxcParaEditar({
               ...cxc,
               lineas: lines.map(l => ({
