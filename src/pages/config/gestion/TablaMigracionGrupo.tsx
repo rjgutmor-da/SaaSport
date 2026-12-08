@@ -2,8 +2,10 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  LockOpen,
   Search,
   Sparkles,
   UserCheck,
@@ -21,6 +23,11 @@ interface TablaMigracionGrupoProps {
   anioDestino: number;
   gruposDestino: GrupoGestion[];
   sucursales: Array<{ id: string; nombre: string }>;
+  revisado: boolean;
+  puedeMarcarRevisado: boolean;
+  motivoNoRevisable: string;
+  marcando: boolean;
+  onMarcarRevisado: (revisado: boolean) => void;
   puedeAnterior: boolean;
   puedeSiguiente: boolean;
   onAnterior: () => void;
@@ -38,6 +45,11 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
   anioDestino,
   gruposDestino,
   sucursales,
+  revisado,
+  puedeMarcarRevisado,
+  motivoNoRevisable,
+  marcando,
+  onMarcarRevisado,
   puedeAnterior,
   puedeSiguiente,
   onAnterior,
@@ -96,6 +108,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
     idsVisibles.length > 0 && idsVisibles.every(id => seleccionados.has(id));
 
   const toggleSeleccion = (filaId: string) => {
+    if (revisado) return;
     setSeleccionados(prev => {
       const next = new Set(prev);
       if (next.has(filaId)) next.delete(filaId);
@@ -105,6 +118,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
   };
 
   const toggleTodosVisibles = () => {
+    if (revisado) return;
     setSeleccionados(prev => {
       const next = new Set(prev);
       if (todosVisiblesSeleccionados) {
@@ -165,27 +179,63 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
           </p>
         </div>
 
-        <div className="migracion-nav-grupos">
-          <button
-            type="button"
-            className="btn-volver migracion-btn-compacto"
-            onClick={onAnterior}
-            disabled={!puedeAnterior}
-            title="Ir al grupo anterior"
-          >
-            <ChevronLeft size={16} /> Anterior
-          </button>
-          <button
-            type="button"
-            className="btn-volver migracion-btn-compacto"
-            onClick={onSiguiente}
-            disabled={!puedeSiguiente}
-            title="Ir al siguiente grupo"
-          >
-            Siguiente <ChevronRight size={16} />
-          </button>
+        <div className="migracion-header-acciones">
+          {revisado ? (
+            <div className="migracion-revision-confirmada">
+              <span className="migracion-chip-revisado">
+                <CheckCircle2 size={14} /> Revisado
+              </span>
+              <button
+                type="button"
+                className="btn-volver migracion-btn-compacto"
+                onClick={() => onMarcarRevisado(false)}
+                disabled={marcando}
+                title="Reabrir este grupo para editar sus alumnos"
+              >
+                <LockOpen size={15} /> {marcando ? 'Reabriendo...' : 'Reabrir grupo'}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-nueva-cuenta migracion-btn-revisar"
+              onClick={() => onMarcarRevisado(true)}
+              disabled={marcando || !puedeMarcarRevisado}
+              title={motivoNoRevisable || 'Confirmar que este grupo fue revisado'}
+            >
+              <CheckCircle2 size={15} /> {marcando ? 'Confirmando...' : 'Marcar grupo como revisado'}
+            </button>
+          )}
+
+          <div className="migracion-nav-grupos">
+            <button
+              type="button"
+              className="btn-volver migracion-btn-compacto"
+              onClick={onAnterior}
+              disabled={!puedeAnterior}
+              title="Ir al grupo anterior"
+            >
+              <ChevronLeft size={16} /> Anterior
+            </button>
+            <button
+              type="button"
+              className="btn-volver migracion-btn-compacto"
+              onClick={onSiguiente}
+              disabled={!puedeSiguiente}
+              title="Ir al siguiente grupo"
+            >
+              Siguiente <ChevronRight size={16} />
+            </button>
+          </div>
         </div>
       </div>
+
+      {revisado && (
+        <div className="migracion-nota-revisado">
+          <CheckCircle2 size={15} />
+          <span>Grupo confirmado. Reabrilo para editar.</span>
+        </div>
+      )}
 
       <div className="migracion-controles-bar">
         <div className="migracion-filtros-grupo">
@@ -220,7 +270,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
             <button
               type="button"
               className="btn-volver migracion-btn-sugerencia"
-              disabled={cantidadObjetivo === 0}
+              disabled={revisado || cantidadObjetivo === 0}
               onClick={() => {
                 onAplicarSugerenciaBloque(obtenerObjetivoBloque(true));
                 setSeleccionados(new Set());
@@ -242,7 +292,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
                 setGrupoBloqueId('');
                 setSeleccionados(new Set());
               }}
-              disabled={cantidadObjetivo === 0}
+              disabled={revisado || cantidadObjetivo === 0}
               aria-label="Mover alumnos seleccionados a un grupo"
             >
               <option value="">Mover a…</option>
@@ -258,7 +308,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
           <button
             type="button"
             className="btn-volver migracion-btn-compacto"
-            disabled={cantidadObjetivo === 0}
+            disabled={revisado || cantidadObjetivo === 0}
             onClick={() => {
               onMarcarDecisionEnBloque(obtenerObjetivoBloque(false), 'migrara');
               setSeleccionados(new Set());
@@ -271,7 +321,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
           <button
             type="button"
             className="btn-volver migracion-btn-peligro"
-            disabled={cantidadObjetivo === 0}
+            disabled={revisado || cantidadObjetivo === 0}
             onClick={() => {
               onMarcarDecisionEnBloque(obtenerObjetivoBloque(false), 'no_continua');
               setSeleccionados(new Set());
@@ -291,6 +341,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
                 <input
                   type="checkbox"
                   checked={todosVisiblesSeleccionados}
+                  disabled={revisado || filasVisibles.length === 0}
                   onChange={toggleTodosVisibles}
                   aria-label="Seleccionar todos los alumnos visibles"
                 />
@@ -311,18 +362,18 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
               </tr>
             ) : (
               filasVisibles.map(fila => {
-                const deshabilitarDestino = fila.decision === 'no_continua';
+                const deshabilitarDestino = revisado || fila.decision === 'no_continua';
                 const grupoDestinoObj = fila.grupo_gestion_id
                   ? mapaGruposDestino.get(fila.grupo_gestion_id) || null
                   : null;
                 const cambioDeGrupo =
-                  !deshabilitarDestino &&
+                  fila.decision !== 'no_continua' &&
                   Boolean(fila.grupo_gestion_id) &&
                   Boolean(fila.equivalenteActualId) &&
                   fila.grupo_gestion_id !== fila.equivalenteActualId;
 
                 const sucursalDistinta =
-                  !deshabilitarDestino &&
+                  fila.decision !== 'no_continua' &&
                   Boolean(fila.grupoActual) &&
                   Boolean(grupoDestinoObj) &&
                   (grupoDestinoObj?.sucursal_id ?? null) !== (fila.grupoActual?.sucursal_id ?? null);
@@ -342,6 +393,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
                       <input
                         type="checkbox"
                         checked={seleccionados.has(fila.id)}
+                        disabled={revisado}
                         onChange={() => toggleSeleccion(fila.id)}
                         aria-label={`Seleccionar a ${fila.nombreCompleto}`}
                       />
@@ -398,6 +450,7 @@ const TablaMigracionGrupo: React.FC<TablaMigracionGrupoProps> = ({
                     <td className="col-decision">
                       <select
                         className="migracion-select-decision"
+                        disabled={revisado}
                         value={fila.decision}
                         onChange={event =>
                           onCambiarDecision(fila.id, event.target.value as DecisionMigracion)

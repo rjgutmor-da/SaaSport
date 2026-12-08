@@ -247,3 +247,27 @@ export const cambiarEntrenadorGrupo = async (
   if (error) throw error;
   return (data || {}) as Record<string, unknown>;
 };
+
+// Obtiene las claves de grupos cuya revisión ya fue confirmada manualmente en la gestión.
+export const getGruposRevisadosMigracion = async (gestionId: string): Promise<string[]> => {
+  const { data, error } = await supabase
+    .from('migracion_grupos_revisados')
+    .select('grupo_origen_clave')
+    .eq('gestion_id', gestionId);
+  if (error) throw error;
+  return (data || []).map(row => row.grupo_origen_clave as string);
+};
+
+// Marca o reabre un grupo de la planificación anual como revisado manualmente.
+export const marcarGrupoMigracionRevisado = async (
+  gestionId: string,
+  grupoOrigenClave: string,
+  revisado: boolean,
+): Promise<void> => {
+  const { error } = await supabase.rpc('rpc_marcar_grupo_migracion_revisado', {
+    p_gestion_id: gestionId,
+    p_grupo_origen_clave: grupoOrigenClave,
+    p_revisado: revisado,
+  });
+  if (error) throw error;
+};

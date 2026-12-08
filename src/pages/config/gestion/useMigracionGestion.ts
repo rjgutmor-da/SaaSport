@@ -40,7 +40,9 @@ export interface GrupoMigracionBucket {
   definidos: number;
   pendientes: number;
   noContinuan: number;
+  completo: boolean;
   revisado: boolean;
+  tieneCambios: boolean;
 }
 
 export interface TotalesMigracion {
@@ -64,6 +66,7 @@ interface UseMigracionGestionParams {
   alumnosActivos: AlumnoActivoEscuela[];
   gruposNuevos: GrupoGestion[];
   sucursales: Array<{ id: string; nombre: string }>;
+  gruposRevisados: Set<string>;
 }
 
 const extraerAnio = (fechaNacimiento: string | null | undefined): string | null => {
@@ -103,6 +106,7 @@ export const useMigracionGestion = ({
   alumnosActivos,
   gruposNuevos,
   sucursales,
+  gruposRevisados,
 }: UseMigracionGestionParams) => {
   const [ediciones, setEdiciones] = useState<Record<string, EdicionFila>>({});
   const [grupoSeleccionadoId, setGrupoSeleccionadoId] = useState<string>('');
@@ -172,15 +176,49 @@ export const useMigracionGestion = ({
     return construidas;
   }, [alumnosPlanificados, gruposActualesAlumnos, alumnosActivos, gruposNuevos]);
 
-  const filas = useMemo<FilaMigracion[]>(() => {
-    if (Object.keys(ediciones).length === 0) return filasBase;
-    return filasBase.map(fila => {
-      const edicion = ediciones[fila.id];
-      return edicion ? { ...fila, ...edicion } : fila;
-    });
-  }, [filasBase, ediciones]);
+  // Precargar como borrador la categoría siguiente en grupos aún no confirmados.
+  const sugerenciasPrecargadas = useMemo<Record<string, EdicionFila>>(() => {
+    const sugerencias: Record<string, EdicionFila> = {};
+    for (const fila of filasBase) {
+      if (gruposRevisados.has(fila.grupoActualId)) continue;
+      if (fila.decision === 'no_continua' || !fila.grupoPropuesto) continue;
+      const esDestinoInicial =
+        fila.grupo_gestion_id === fila.equivalenteActualId || fila.grupo_gestion_id === '';
+      if (!esDestinoInicial || fila.grupo_gestion_id === fila.grupoPropuesto.id) continue;
 
-  const cambiosSinGuardar = Object.keys(ediciones).length > 0;
+      sugerencias[fila.id] = {
+        grupo_gestion_id: fila.grupoPropuesto.id,
+        decision: 'migrara',
+      };
+    }
+    return sugerencias;
+  }, [filasBase, gruposRevisados]);
+
+  const filas = useMemo<FilaMigracion[]>(() => {
+    return filasBase.map(fila => {
+      const sugerencia = sugerenciasPrecargadas[fila.id];
+      const edicion = ediciones[fila.id];
+      if (!sugerencia && !edicion) return fila;
+      return { ...fila, ...sugerencia, ...edicion };
+    });
+  }, [filasBase, sugerenciasPrecargadas, ediciones]);
+
+  const cantidadSugerenciasPendientes = useMemo(
+    () => Object.keys(sugerenciasPrecargadas).length,
+    [sugerenciasPrecargadas],
+  );
+
+  const cambiosSinGuardar = Object.keys(ediciones).length > 0 || cantidadSugerenciasPendientes > 0;
+
+  const gruposConCambios = useMemo<Set<string>>(() => {
+    const claves = new Set<string>();
+    for (const fila of filasBase) {
+      if (sugerenciasPrecargadas[fila.id] || ediciones[fila.id]) {
+        claves.add(fila.grupoActualId);
+      }
+    }
+    return claves;
+  }, [filasBase, sugerenciasPrecargadas, ediciones]);
 
   const limpiarEdiciones = useCallback(() => {
     setEdiciones({});
@@ -202,6 +240,7 @@ export const useMigracionGestion = ({
       const definidos = filasGrupo.filter(estaDefinido).length;
       const noContinuan = filasGrupo.filter(f => f.decision === 'no_continua').length;
       const pendientes = total - definidos;
+      const completo = total > 0 && definidos === total;
 
       buckets.push({
         clave,
@@ -215,7 +254,9 @@ export const useMigracionGestion = ({
         definidos,
         pendientes,
         noContinuan,
-        revisado: total > 0 && definidos === total,
+        completo,
+        revisado: gruposRevisados.has(clave),
+        tieneCambios: gruposConCambios.has(clave),
       });
     }
 
@@ -230,7 +271,7 @@ export const useMigracionGestion = ({
     });
 
     return buckets;
-  }, [filas, gruposNuevos, nombreSucursal]);
+  }, [filas, gruposNuevos, nombreSucursal, gruposRevisados, gruposConCambios]);
 
   const grupoSeleccionadoEfectivo = useMemo(() => {
     if (gruposBucket.length === 0) return '';
@@ -341,6 +382,7 @@ export const useMigracionGestion = ({
     let modificadas = 0;
     const actualizaciones: Record<string, EdicionFila> = {};
     for (const fila of filas) {
+      if (gruposRevisados.has(fila.grupoActualId)) continue;
       if (fila.decision === 'no_continua' || !fila.grupoPropuesto) continue;
       if (fila.grupo_gestion_id === fila.grupoPropuesto.id && fila.decision === 'migrara') {
         continue;
@@ -355,11 +397,17 @@ export const useMigracionGestion = ({
       setEdiciones(prev => ({ ...prev, ...actualizaciones }));
     }
     return modificadas;
-  }, [filas]);
+  }, [filas, gruposRevisados]);
 
   const cantidadConPropuesta = useMemo(
-    () => filas.filter(f => f.decision !== 'no_continua' && Boolean(f.grupoPropuesto)).length,
-    [filas],
+    () =>
+      filas.filter(
+        f =>
+          !gruposRevisados.has(f.grupoActualId) &&
+          f.decision !== 'no_continua' &&
+          Boolean(f.grupoPropuesto),
+      ).length,
+    [filas, gruposRevisados],
   );
 
   return {
@@ -370,6 +418,8 @@ export const useMigracionGestion = ({
     totalesGlobales,
     conteoPorGrupoDestino,
     cambiosSinGuardar,
+    cantidadSugerenciasPendientes,
+    gruposConCambios,
     limpiarEdiciones,
     cantidadConPropuesta,
     actualizarDestino,

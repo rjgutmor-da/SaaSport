@@ -26,7 +26,9 @@ import {
   getGestionesDeportivas,
   getGrupoActualAlumnos,
   getGruposGestion,
+  getGruposRevisadosMigracion,
   guardarPlanificacionGestion,
+  marcarGrupoMigracionRevisado,
   type AlumnoActivoEscuela,
   type AlumnoGrupo,
   type EntrenadorGrupo,
@@ -52,6 +54,7 @@ const GestionAnual: React.FC = () => {
   const [alumnos, setAlumnos] = useState<AlumnoGrupo[]>([]);
   const [gruposActualesAlumnos, setGruposActualesAlumnos] = useState<GrupoActualAlumno[]>([]);
   const [alumnosActivos, setAlumnosActivos] = useState<AlumnoActivoEscuela[]>([]);
+  const [gruposRevisados, setGruposRevisados] = useState<Set<string>>(new Set());
   const [entrenadores, setEntrenadores] = useState<Usuario[]>([]);
   const [sucursales, setSucursales] = useState<Array<{ id: string; nombre: string }>>([]);
   const [gestionId, setGestionId] = useState('');
@@ -59,6 +62,7 @@ const GestionAnual: React.FC = () => {
   const [cambiosProfesores, setCambiosProfesores] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [marcandoRevision, setMarcandoRevision] = useState(false);
   const [creating, setCreating] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -86,6 +90,8 @@ const GestionAnual: React.FC = () => {
     totalesGlobales,
     conteoPorGrupoDestino,
     cambiosSinGuardar,
+    cantidadSugerenciasPendientes,
+    gruposConCambios,
     limpiarEdiciones,
     cantidadConPropuesta,
     actualizarDestino,
@@ -100,6 +106,7 @@ const GestionAnual: React.FC = () => {
     alumnosActivos,
     gruposNuevos: grupos,
     sucursales,
+    gruposRevisados,
   });
 
   const hayCambiosSinGuardar = cambiosSinGuardar || cambiosProfesores;
@@ -159,22 +166,28 @@ const GestionAnual: React.FC = () => {
         : gestionData.find(item => item.estado === 'planificacion')?.id || activa?.id || '';
       setGestionId(seleccion);
 
+      const gestionSeleccionada = gestionData.find(item => item.id === seleccion) || null;
+      const esPlanificacion = gestionSeleccionada?.estado === 'planificacion';
+
       if (seleccion) {
-        const [grupoData, asignacionData, alumnoData, grupoActualData] = await Promise.all([
+        const [grupoData, asignacionData, alumnoData, grupoActualData, revisadosData] = await Promise.all([
           getGruposGestion(seleccion),
           getEntrenadoresGruposGestion(seleccion),
           getAlumnosGruposGestion(seleccion),
           activa ? getGrupoActualAlumnos(activa.id) : Promise.resolve([]),
+          esPlanificacion ? getGruposRevisadosMigracion(seleccion) : Promise.resolve([]),
         ]);
         setGrupos(grupoData);
         setAsignaciones(asignacionData);
         setAlumnos(alumnoData);
         setGruposActualesAlumnos(grupoActualData);
+        setGruposRevisados(new Set(revisadosData));
       } else {
         setGrupos([]);
         setAsignaciones([]);
         setAlumnos([]);
         setGruposActualesAlumnos([]);
+        setGruposRevisados(new Set());
       }
       setCambiosProfesores(false);
       limpiarEdiciones();
@@ -197,19 +210,24 @@ const GestionAnual: React.FC = () => {
       setAsignaciones([]);
       setAlumnos([]);
       setGruposActualesAlumnos([]);
+      setGruposRevisados(new Set());
       return;
     }
+    const gestionObjetivo = gestiones.find(item => item.id === id) || null;
+    const esPlanificacion = gestionObjetivo?.estado === 'planificacion';
     try {
-      const [grupoData, asignacionData, alumnoData, grupoActualData] = await Promise.all([
+      const [grupoData, asignacionData, alumnoData, grupoActualData, revisadosData] = await Promise.all([
         getGruposGestion(id),
         getEntrenadoresGruposGestion(id),
         getAlumnosGruposGestion(id),
         gestionActiva ? getGrupoActualAlumnos(gestionActiva.id) : Promise.resolve([]),
+        esPlanificacion ? getGruposRevisadosMigracion(id) : Promise.resolve([]),
       ]);
       setGrupos(grupoData);
       setAsignaciones(asignacionData);
       setAlumnos(alumnoData);
       setGruposActualesAlumnos(grupoActualData);
+      setGruposRevisados(new Set(revisadosData));
     } catch (error: unknown) {
       setMessage({ type: 'error', text: mensajeError(error, 'No se pudo cargar el detalle de la gestión.') });
     }
@@ -269,9 +287,52 @@ const GestionAnual: React.FC = () => {
     }
   };
 
+  const manejarMarcarRevisado = async (revisado: boolean) => {
+    if (!gestion || gestion.estado !== 'planificacion' || !bucketSeleccionado) return;
+    setMarcandoRevision(true);
+    setMessage(null);
+    const claveActual = bucketSeleccionado.clave;
+    try {
+      await marcarGrupoMigracionRevisado(gestion.id, claveActual, revisado);
+      setGruposRevisados(prev => {
+        const next = new Set(prev);
+        if (revisado) next.add(claveActual);
+        else next.delete(claveActual);
+        return next;
+      });
+      setMessage({
+        type: 'success',
+        text: revisado
+          ? `Grupo ${bucketSeleccionado.nombre} confirmado como revisado.`
+          : `Grupo ${bucketSeleccionado.nombre} reabierto para edición.`,
+      });
+
+      if (revisado && gruposFiltrados.length > 1) {
+        const siguientes = [
+          ...gruposFiltrados.slice(indiceGrupoActual + 1),
+          ...gruposFiltrados.slice(0, Math.max(0, indiceGrupoActual)),
+        ];
+        const proximoNoRevisado = siguientes.find(
+          g => g.clave !== claveActual && !gruposRevisados.has(g.clave),
+        );
+        if (proximoNoRevisado) {
+          setGrupoSeleccionadoId(proximoNoRevisado.clave);
+        }
+      }
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: mensajeError(error, 'No se pudo actualizar el estado de revisión del grupo.'),
+      });
+    } finally {
+      setMarcandoRevision(false);
+    }
+  };
+
   const activar = async () => {
     if (!gestion || gestion.estado !== 'planificacion') return;
-    if (hayCambiosSinGuardar || totalesGlobales.pendientes > 0) return;
+    const faltanGrupos = totalesGlobales.totalGrupos - totalesGlobales.gruposRevisados;
+    if (hayCambiosSinGuardar || totalesGlobales.pendientes > 0 || faltanGrupos > 0) return;
     if (!window.confirm(`¿Activar la gestión ${gestion.anio}? Esta operación cerrará la gestión actual.`)) return;
     setSaving(true);
     setMessage(null);
@@ -289,7 +350,7 @@ const GestionAnual: React.FC = () => {
   const manejarSugerenciaGlobal = () => {
     if (cantidadConPropuesta === 0) return;
     const confirmado = window.confirm(
-      `¿Aplicar la categoría siguiente sugerida a los ${cantidadConPropuesta} alumno(s) con grupo equivalente? Los marcados como “No continúa” no se modificarán.`,
+      `¿Aplicar la categoría siguiente sugerida a los ${cantidadConPropuesta} alumno(s) de grupos sin confirmar? Los grupos ya revisados y alumnos en “No continúa” no se modificarán.`,
     );
     if (!confirmado) return;
     const modificados = aplicarSugerenciaGlobal();
@@ -311,12 +372,29 @@ const GestionAnual: React.FC = () => {
   }
 
   const todosDefinidos = totalesGlobales.pendientes === 0;
-  const bloquearActivacion = saving || !todosDefinidos || hayCambiosSinGuardar;
+  const gruposSinRevisar = Math.max(0, totalesGlobales.totalGrupos - totalesGlobales.gruposRevisados);
+  const bloquearActivacion = saving || !todosDefinidos || hayCambiosSinGuardar || gruposSinRevisar > 0;
   const motivoBloqueoActivacion = hayCambiosSinGuardar
     ? 'Guardá los cambios antes de activar la gestión.'
     : !todosDefinidos
       ? `Faltan ${totalesGlobales.pendientes} alumno(s) por definir antes de activar.`
-      : '';
+      : gruposSinRevisar > 0
+        ? `Faltan ${gruposSinRevisar} grupo(s) por marcar como revisados.`
+        : '';
+
+  const grupoSeleccionadoTieneCambios = bucketSeleccionado
+    ? gruposConCambios.has(bucketSeleccionado.clave)
+    : false;
+  const puedeMarcarRevisado = Boolean(
+    bucketSeleccionado && bucketSeleccionado.completo && !grupoSeleccionadoTieneCambios,
+  );
+  const motivoNoRevisable = !bucketSeleccionado
+    ? ''
+    : grupoSeleccionadoTieneCambios
+      ? 'Guardá los cambios antes de confirmar'
+      : !bucketSeleccionado.completo
+        ? `Faltan ${bucketSeleccionado.pendientes} alumnos por definir`
+        : '';
 
   const porcentajeGlobal =
     totalesGlobales.total > 0
@@ -407,7 +485,7 @@ const GestionAnual: React.FC = () => {
         </label>
         {gestion?.estado === 'planificacion' && (
           <p style={{ margin: '0.75rem 0 0', color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-            Podés revisar y guardar por partes. La gestión activa no cambia hasta pulsar “Activar gestión”.
+            Podés revisar, guardar y confirmar cada grupo por separado. La gestión activa no cambia hasta pulsar “Activar gestión”.
           </p>
         )}
         {gestion?.estado === 'activa' && (
@@ -557,8 +635,13 @@ const GestionAnual: React.FC = () => {
               <h2>Migración de alumnos</h2>
               <p>
                 Revisá grupo por grupo desde {gestionActiva?.anio ?? 'la gestión actual'} hacia {gestion.anio}.
-                Cada alumno debe migrar o marcarse como “No continúa” antes de activar.
+                Confirmá cada grupo con “Marcar grupo como revisado” antes de activar.
               </p>
+              {cantidadSugerenciasPendientes > 0 && (
+                <p className="migracion-aviso-precarga">
+                  Se precargaron {cantidadSugerenciasPendientes} sugerencias de categoría siguiente. Revisalas y guardá el avance.
+                </p>
+              )}
             </div>
 
             <div className="migracion-global-acciones">
@@ -572,7 +655,7 @@ const GestionAnual: React.FC = () => {
                 className="btn-volver migracion-btn-sugerencia"
                 onClick={manejarSugerenciaGlobal}
                 disabled={saving || cantidadConPropuesta === 0}
-                title="Sugerir la siguiente categoría dentro de la misma sucursal para todos los grupos"
+                title="Sugerir la siguiente categoría dentro de la misma sucursal para todos los grupos sin confirmar"
               >
                 <Sparkles size={16} /> Aplicar sugerencia a todos los grupos
               </button>
@@ -593,7 +676,7 @@ const GestionAnual: React.FC = () => {
             </div>
             <div className="migracion-barra-fondo" aria-hidden="true">
               <div
-                className={`migracion-barra-relleno ${todosDefinidos ? 'completa' : ''}`}
+                className={`migracion-barra-relleno ${todosDefinidos && gruposSinRevisar === 0 ? 'completa' : ''}`}
                 style={{ width: `${porcentajeGlobal}%` }}
               />
             </div>
@@ -616,6 +699,11 @@ const GestionAnual: React.FC = () => {
               anioDestino={gestion.anio}
               gruposDestino={grupos}
               sucursales={sucursales}
+              revisado={Boolean(bucketSeleccionado?.revisado)}
+              puedeMarcarRevisado={puedeMarcarRevisado}
+              motivoNoRevisable={motivoNoRevisable}
+              marcando={marcandoRevision}
+              onMarcarRevisado={revisado => void manejarMarcarRevisado(revisado)}
               puedeAnterior={indiceGrupoActual > 0}
               puedeSiguiente={indiceGrupoActual >= 0 && indiceGrupoActual < gruposFiltrados.length - 1}
               onAnterior={() => {
@@ -639,8 +727,10 @@ const GestionAnual: React.FC = () => {
           <div className="migracion-pie-acciones">
             <span className="migracion-pie-estado">
               {hayCambiosSinGuardar
-                ? 'Tenés cambios pendientes por guardar en este borrador.'
-                : 'Todos los cambios están guardados.'}
+                ? 'Tenés cambios o sugerencias pendientes por guardar en este borrador.'
+                : gruposSinRevisar > 0
+                  ? `Faltan ${gruposSinRevisar} grupo(s) por confirmar como revisados.`
+                  : 'Todo guardado y confirmado. Ya podés activar la gestión.'}
             </span>
             <div style={{ display: 'flex', gap: '0.75rem' }}>
               <button className="btn-volver" onClick={() => void guardar()} disabled={saving}>

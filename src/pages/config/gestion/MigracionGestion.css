@@ -211,8 +211,25 @@
 }
 
 .migracion-grupo-badge.pendiente {
-  background: var(--warning-bg);
+  background: var(--primary-glow);
+  color: var(--primary);
+}
+
+.migracion-grupo-badge.sin-revisar {
+  background: var(--secondary-glow);
   color: var(--secondary);
+}
+
+.migracion-grupo-meta-der {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.migracion-grupo-cambios {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--primary);
 }
 
 .migracion-grupo-sub {
@@ -285,6 +302,56 @@
   margin: 0.25rem 0 0;
   font-size: 0.83rem;
   color: var(--text-secondary);
+}
+
+.migracion-header-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.migracion-revision-confirmada {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.migracion-chip-revisado {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.32rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(0, 210, 106, 0.35);
+}
+
+.migracion-btn-revisar {
+  padding: 0.42rem 0.85rem !important;
+  font-size: 0.82rem !important;
+  height: auto !important;
+}
+
+.migracion-nota-revisado {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--success-bg);
+  color: var(--success);
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.migracion-aviso-precarga {
+  margin-top: 0.35rem !important;
+  color: var(--secondary) !important;
+  font-weight: 500;
 }
 
 .migracion-nav-grupos {
