@@ -82,6 +82,12 @@ const buscarEquivalenteEnNuevaGestion = (
   gruposNuevos: GrupoGestion[],
 ): string | null => {
   if (!grupoActual) return null;
+
+  if (grupoActual.grupo_id) {
+    const porGrupoMaestro = gruposNuevos.find(grupo => grupo.grupo_id === grupoActual.grupo_id);
+    if (porGrupoMaestro) return porGrupoMaestro.id;
+  }
+
   const nombreObjetivo = normalizar(grupoActual.nombre_snapshot);
   const horaObjetivo = (grupoActual.hora_snapshot || '').trim();
   const exacto = gruposNuevos.find(

@@ -52,6 +52,7 @@ export interface GrupoActualAlumno {
   grupo_gestion_id: string;
   grupo: {
     id: string;
+    grupo_id: string | null;
     nombre_snapshot: string;
     hora_snapshot: string | null;
     sucursal_id: string | null;
@@ -141,7 +142,7 @@ export const getAlumnosGruposGestion = async (gestionId: string): Promise<Alumno
 export const getGrupoActualAlumnos = async (gestionActivaId: string): Promise<GrupoActualAlumno[]> => {
   const { data, error } = await supabase
     .from('alumnos_grupos')
-    .select('alumno_id, grupo_gestion_id, grupo:grupos_gestion(id, nombre_snapshot, hora_snapshot, sucursal_id)')
+    .select('alumno_id, grupo_gestion_id, grupo:grupos_gestion(id, grupo_id, nombre_snapshot, hora_snapshot, sucursal_id)')
     .eq('gestion_id', gestionActivaId)
     .eq('estado', 'activa');
   if (error) throw error;
@@ -183,7 +184,13 @@ export const crearGestionSiguiente = async (): Promise<NuevaGestionResultado> =>
 };
 
 export interface PlanGestionPayload {
-  grupos?: Array<Pick<GrupoGestion, 'id' | 'nombre_snapshot' | 'hora_snapshot' | 'sucursal_id' | 'grupo_id' | 'horario_id'>>;
+  grupos?: Array<{
+    id: string;
+    nombre_snapshot: string;
+    horario_id: string | null;
+    hora_snapshot?: string | null;
+    sucursal_id?: string | null;
+  }>;
   alumnos?: Array<Pick<AlumnoGrupo, 'alumno_id' | 'grupo_gestion_id' | 'decision'>>;
   entrenadores?: Array<Pick<EntrenadorGrupo, 'grupo_gestion_id' | 'entrenador_id'>>;
 }

@@ -4,9 +4,11 @@ import {
   CalendarRange,
   CheckCircle,
   ChevronLeft,
+  Edit2,
   Lock,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldAlert,
   Sparkles,
@@ -43,6 +45,7 @@ import {
   type NuevoGrupoPlanificacionPayload,
 } from '../../services/gestionesDeportivas';
 import FormularioGrupoPlanificacion from './gestion/FormularioGrupoPlanificacion';
+import ModalRenombrarGrupo from './gestion/ModalRenombrarGrupo';
 import PanelGruposMigracion from './gestion/PanelGruposMigracion';
 import TablaMigracionGrupo from './gestion/TablaMigracionGrupo';
 import { CLAVE_SIN_GRUPO_ACTUAL, useMigracionGestion } from './gestion/useMigracionGestion';
@@ -57,6 +60,7 @@ const GestionAnual: React.FC = () => {
 
   const [gestiones, setGestiones] = useState<GestionDeportiva[]>([]);
   const [grupos, setGrupos] = useState<GrupoGestion[]>([]);
+  const [gruposOriginales, setGruposOriginales] = useState<GrupoGestion[]>([]);
   const [asignaciones, setAsignaciones] = useState<EntrenadorGrupo[]>([]);
   const [alumnos, setAlumnos] = useState<AlumnoGrupo[]>([]);
   const [gruposActualesAlumnos, setGruposActualesAlumnos] = useState<GrupoActualAlumno[]>([]);
@@ -69,6 +73,7 @@ const GestionAnual: React.FC = () => {
   const [sucursalFiltro, setSucursalFiltro] = useState('');
   const [cambiosProfesores, setCambiosProfesores] = useState(false);
   const [mostrarFormNuevoGrupo, setMostrarFormNuevoGrupo] = useState(false);
+  const [grupoRenombrarId, setGrupoRenombrarId] = useState<string | null>(null);
   const [creandoGrupo, setCreandoGrupo] = useState(false);
   const [eliminandoGrupoId, setEliminandoGrupoId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,6 +92,23 @@ const GestionAnual: React.FC = () => {
     () => new Map(asignaciones.map(item => [item.grupo_gestion_id, item.entrenador_id])),
     [asignaciones],
   );
+  const mapaGruposOriginales = useMemo(
+    () => new Map(gruposOriginales.map(item => [item.id, item])),
+    [gruposOriginales],
+  );
+  const gruposModificados = useMemo(
+    () =>
+      grupos.filter(grupo => {
+        const original = mapaGruposOriginales.get(grupo.id);
+        if (!original) return false;
+        return (
+          grupo.nombre_snapshot.trim() !== original.nombre_snapshot.trim() ||
+          (grupo.horario_id ?? null) !== (original.horario_id ?? null)
+        );
+      }),
+    [grupos, mapaGruposOriginales],
+  );
+  const horariosActivos = useMemo(() => horarios.filter(h => h.activo), [horarios]);
   const puedeCrear = useMemo(() => {
     const zonaHoraria = escuela?.zona_horaria || 'America/La_Paz';
     const mesLocal = new Intl.DateTimeFormat('es-BO', { timeZone: zonaHoraria, month: 'numeric' }).format(new Date());
@@ -120,7 +142,8 @@ const GestionAnual: React.FC = () => {
     gruposRevisados,
   });
 
-  const hayCambiosSinGuardar = cambiosSinGuardar || cambiosProfesores;
+  const cambiosGrupos = gruposModificados.length > 0;
+  const hayCambiosSinGuardar = cambiosSinGuardar || cambiosProfesores || cambiosGrupos;
 
   const gruposFiltrados = useMemo(() => {
     if (!sucursalFiltro) return gruposBucket;
@@ -191,17 +214,20 @@ const GestionAnual: React.FC = () => {
           esPlanificacion ? getGruposRevisadosMigracion(seleccion) : Promise.resolve([]),
         ]);
         setGrupos(grupoData);
+        setGruposOriginales(grupoData);
         setAsignaciones(asignacionData);
         setAlumnos(alumnoData);
         setGruposActualesAlumnos(grupoActualData);
         setGruposRevisados(new Set(revisadosData));
       } else {
         setGrupos([]);
+        setGruposOriginales([]);
         setAsignaciones([]);
         setAlumnos([]);
         setGruposActualesAlumnos([]);
         setGruposRevisados(new Set());
       }
+      setGrupoRenombrarId(null);
       setCambiosProfesores(false);
       limpiarEdiciones();
     } catch (error: unknown) {
@@ -218,9 +244,11 @@ const GestionAnual: React.FC = () => {
     setMessage(null);
     setCambiosProfesores(false);
     setMostrarFormNuevoGrupo(false);
+    setGrupoRenombrarId(null);
     limpiarEdiciones();
     if (!id) {
       setGrupos([]);
+      setGruposOriginales([]);
       setAsignaciones([]);
       setAlumnos([]);
       setGruposActualesAlumnos([]);
@@ -238,6 +266,7 @@ const GestionAnual: React.FC = () => {
         esPlanificacion ? getGruposRevisadosMigracion(id) : Promise.resolve([]),
       ]);
       setGrupos(grupoData);
+      setGruposOriginales(grupoData);
       setAsignaciones(asignacionData);
       setAlumnos(alumnoData);
       setGruposActualesAlumnos(grupoActualData);
@@ -285,6 +314,14 @@ const GestionAnual: React.FC = () => {
         .filter(item => Boolean(item.grupo_gestion_id));
 
       await guardarPlanificacionGestion(gestion.id, {
+        grupos: gruposModificados.map(group => ({
+          id: group.id,
+          nombre_snapshot:
+            group.grupo_id === null
+              ? group.nombre_snapshot.trim()
+              : mapaGruposOriginales.get(group.id)?.nombre_snapshot || group.nombre_snapshot,
+          horario_id: group.horario_id ?? null,
+        })),
         entrenadores: grupos
           .map(group => ({ grupo_gestion_id: group.id, entrenador_id: assignmentByGroup.get(group.id) || '' }))
           .filter(item => item.entrenador_id),
@@ -428,7 +465,37 @@ const GestionAnual: React.FC = () => {
       <main className="main-content">
         <div className="pc-header"><h1 className="pc-titulo"><ShieldAlert size={28} /> Acceso restringido</h1></div>
         <p>Solo un SuperAdministrador puede gestionar las asignaciones anuales.</p>
-      </main>
+        {gestion?.estado === 'planificacion' && (() => {
+        const grupoObjetivo = grupoRenombrarId
+          ? grupos.find(item => item.id === grupoRenombrarId && item.grupo_id === null) || null
+          : null;
+        if (!grupoObjetivo) return null;
+        const nombreOriginalGuardado =
+          mapaGruposOriginales.get(grupoObjetivo.id)?.nombre_snapshot ||
+          grupoObjetivo.nombre_snapshot;
+        const otrosNombres = grupos
+          .filter(item => item.id !== grupoObjetivo.id)
+          .map(item => item.nombre_snapshot.trim().toLowerCase());
+
+        return (
+          <ModalRenombrarGrupo
+            grupo={grupoObjetivo}
+            nombreOriginalGuardado={nombreOriginalGuardado}
+            anio={gestion.anio}
+            otrosNombresEnGestion={otrosNombres}
+            onConfirmar={nuevoNombre => {
+              setGrupos(prev =>
+                prev.map(row =>
+                  row.id === grupoObjetivo.id ? { ...row, nombre_snapshot: nuevoNombre } : row,
+                ),
+              );
+              setGrupoRenombrarId(null);
+            }}
+            onCerrar={() => setGrupoRenombrarId(null)}
+          />
+        );
+      })()}
+    </main>
     );
   }
 
@@ -616,6 +683,17 @@ const GestionAnual: React.FC = () => {
             </thead>
             <tbody>
               {grupos.map(group => {
+                const original = mapaGruposOriginales.get(group.id);
+                const nombreCambiado = Boolean(
+                  original && group.nombre_snapshot.trim() !== original.nombre_snapshot.trim(),
+                );
+                const horarioCambiado = Boolean(
+                  original && (group.horario_id ?? null) !== (original.horario_id ?? null),
+                );
+                const horarioActualInactivo =
+                  Boolean(group.horario_id) &&
+                  !horariosActivos.some(h => h.id === group.horario_id);
+
                 const cantidadDestino = conteoPorGrupoDestino.get(group.id) || 0;
                 const deshabilitarQuitar =
                   saving ||
@@ -633,9 +711,93 @@ const GestionAnual: React.FC = () => {
 
                 return (
                   <tr key={group.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{group.nombre_snapshot}</td>
+                    <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>
+                      {gestion.estado === 'planificacion' && group.grupo_id === null ? (
+                        <div className="migracion-grupo-nombre-celda">
+                          <div className="migracion-grupo-nombre-linea">
+                            <span>{group.nombre_snapshot}</span>
+                            <span className="migracion-badge-grupo-nuevo">Nuevo</span>
+                            <button
+                              type="button"
+                              className="migracion-btn-icono-suave"
+                              onClick={() => setGrupoRenombrarId(group.id)}
+                              disabled={saving || creandoGrupo}
+                              title="Corregir nombre del grupo nuevo"
+                              aria-label={`Corregir nombre del grupo nuevo ${group.nombre_snapshot}`}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          </div>
+                          {nombreCambiado && original && (
+                            <div className="migracion-grupo-antes-linea">
+                              <span>Antes: {original.nombre_snapshot}</span>
+                              <button
+                                type="button"
+                                className="migracion-btn-icono-suave"
+                                onClick={() =>
+                                  setGrupos(prev =>
+                                    prev.map(row =>
+                                      row.id === group.id
+                                        ? { ...row, nombre_snapshot: original.nombre_snapshot }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                                disabled={saving}
+                                title="Restaurar nombre original"
+                                aria-label={`Restaurar nombre original de ${original.nombre_snapshot}`}
+                              >
+                                <RotateCcw size={13} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        group.nombre_snapshot
+                      )}
+                    </td>
                     <td style={{ padding: '0.85rem 1rem' }}>{nombreSucursal(group.sucursal_id)}</td>
-                    <td style={{ padding: '0.85rem 1rem' }}>{group.hora_snapshot || 'Sin horario'}</td>
+                    <td style={{ padding: '0.85rem 1rem' }}>
+                      {gestion.estado === 'planificacion' ? (
+                        <select
+                          className={`migracion-select-horario ${horarioCambiado ? 'modificado' : ''}`}
+                          value={group.horario_id || ''}
+                          disabled={saving}
+                          aria-label={`Horario de ${group.nombre_snapshot}`}
+                          onChange={event => {
+                            const nuevoHorarioId = event.target.value || null;
+                            const horaEncontrada = nuevoHorarioId
+                              ? horarios.find(h => h.id === nuevoHorarioId)?.hora ?? null
+                              : null;
+                            setGrupos(prev =>
+                              prev.map(row =>
+                                row.id === group.id
+                                  ? {
+                                      ...row,
+                                      horario_id: nuevoHorarioId,
+                                      hora_snapshot: horaEncontrada,
+                                    }
+                                  : row,
+                              ),
+                            );
+                          }}
+                        >
+                          <option value="">Sin horario</option>
+                          {horarioActualInactivo && group.horario_id && (
+                            <option value={group.horario_id}>
+                              {group.hora_snapshot || 'Horario actual'} (inactivo)
+                            </option>
+                          )}
+                          {horariosActivos.map(horario => (
+                            <option key={horario.id} value={horario.id}>
+                              {horario.hora}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        group.hora_snapshot || 'Sin horario'
+                      )}
+                    </td>
                     {gestion.estado === 'planificacion' && (
                       <td style={{ padding: '0.85rem 1rem' }}>
                         <span
@@ -870,6 +1032,36 @@ const GestionAnual: React.FC = () => {
           </div>
         </section>
       )}
+      {gestion?.estado === 'planificacion' && (() => {
+        const grupoObjetivo = grupoRenombrarId
+          ? grupos.find(item => item.id === grupoRenombrarId && item.grupo_id === null) || null
+          : null;
+        if (!grupoObjetivo) return null;
+        const nombreOriginalGuardado =
+          mapaGruposOriginales.get(grupoObjetivo.id)?.nombre_snapshot ||
+          grupoObjetivo.nombre_snapshot;
+        const otrosNombres = grupos
+          .filter(item => item.id !== grupoObjetivo.id)
+          .map(item => item.nombre_snapshot.trim().toLowerCase());
+
+        return (
+          <ModalRenombrarGrupo
+            grupo={grupoObjetivo}
+            nombreOriginalGuardado={nombreOriginalGuardado}
+            anio={gestion.anio}
+            otrosNombresEnGestion={otrosNombres}
+            onConfirmar={nuevoNombre => {
+              setGrupos(prev =>
+                prev.map(row =>
+                  row.id === grupoObjetivo.id ? { ...row, nombre_snapshot: nuevoNombre } : row,
+                ),
+              );
+              setGrupoRenombrarId(null);
+            }}
+            onCerrar={() => setGrupoRenombrarId(null)}
+          />
+        );
+      })()}
     </main>
   );
 };

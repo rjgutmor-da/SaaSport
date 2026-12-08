@@ -1,6 +1,7 @@
 import type { DecisionMigracion, GrupoGestion } from '../services/gestionesDeportivas';
 
 export interface GrupoResumenOrigen {
+  grupo_id?: string | null;
   nombre_snapshot: string;
   hora_snapshot: string | null;
   sucursal_id: string | null;
