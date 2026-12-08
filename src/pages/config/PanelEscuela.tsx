@@ -16,7 +16,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   School, Users, UserCheck, GraduationCap,
-  Building2, UserCog, MapPin, Activity, RefreshCw, Camera, Settings, Eye, CalendarRange
+  Building2, UserCog, MapPin, Activity, RefreshCw, Camera, Settings, Eye
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabaseClient';
@@ -520,19 +520,6 @@ const PanelEscuela: React.FC = () => {
               {capsPlan.permiteCobroPorAsistencias ? 'Planes y asistencias' : 'Emisión de mensualidades'}
             </p>
           </button>
-
-          {/* Gestión anual → planificación histórica (solo SuperAdmin y planes con Grupos) */}
-          {perfil?.rol === 'SuperAdministrador' && capsPlan.permiteGruposYHorarios && (
-            <button className="pe-acceso-card pe-acceso-orange" onClick={() => navigate('/panel-escuela/gestion-anual')}>
-              <div className="pe-acceso-icon">
-                <CalendarRange size={32} />
-              </div>
-              <h3 className="pe-acceso-titulo">Gestión Anual</h3>
-              <p className="pe-acceso-desc">
-                {capsPlan.permiteProfesorTitular ? 'Planificar grupos y profesores' : 'Planificar grupos y alumnos'}
-              </p>
-            </button>
-          )}
 
           {/* Fotos de Asistencia → visible únicamente si el plan incluye AsiSport y el addon activo */}
           {capsPlan.permiteFotosAsistencia && (

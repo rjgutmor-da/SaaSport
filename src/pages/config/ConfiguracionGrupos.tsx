@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, Settings, Plus, CheckCircle, XCircle, Edit2, Save, X, AlertTriangle, Trash2, Users } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CalendarRange, ChevronLeft, Settings, Plus, CheckCircle, XCircle, Edit2, Save, X, AlertTriangle, Trash2, Users } from 'lucide-react';
 import { useAuthSaaSport } from '../../lib/authHelper';
 import { usePlanEscuela } from '../../hooks/usePlanEscuela';
 import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
@@ -288,6 +288,12 @@ const ConfiguracionGrupos: React.FC = () => {
             <p className="pc-subtitulo">Configura los espacios y los horarios disponibles para tus entrenamientos</p>
           </div>
         </div>
+        {perfil?.rol === 'SuperAdministrador' && capsPlan.permiteGruposYHorarios && (
+          <Link className="btn-refrescar" to="/panel-escuela/gestion-anual" style={{ gap: '0.5rem', textDecoration: 'none' }}>
+            <CalendarRange size={18} aria-hidden="true" />
+            Cambio de gestión
+          </Link>
+        )}
       </div>
 
       {/* Banner de Feedback/Alerta */}

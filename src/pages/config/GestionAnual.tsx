@@ -189,9 +189,9 @@ const GestionAnual: React.FC = () => {
     <main className="main-content">
       <div className="pc-header">
         <div className="pc-header-izq">
-          <button className="btn-volver" onClick={() => navigate('/panel-escuela')} title="Volver al Panel"><ChevronLeft size={20} /></button>
+          <button className="btn-volver" onClick={() => navigate('/panel-escuela/grupos-horarios')} aria-label="Volver a Grupos y Horarios" title="Volver a Grupos y Horarios"><ChevronLeft size={20} /></button>
           <div>
-            <h1 className="pc-titulo"><CalendarRange size={28} style={{ marginRight: '0.5rem', color: 'var(--primary)' }} /> Gestión anual</h1>
+            <h1 className="pc-titulo"><CalendarRange size={28} style={{ marginRight: '0.5rem', color: 'var(--primary)' }} /> Cambio de gestión</h1>
             <p className="pc-subtitulo">
               {permiteProfesorTitular
                 ? 'Planifica grupos y profesores sin alterar el historial vigente.'
