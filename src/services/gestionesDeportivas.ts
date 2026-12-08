@@ -38,7 +38,31 @@ export interface AlumnoGrupo {
   vigente_desde: string | null;
   vigente_hasta: string | null;
   motivo: string;
-  alumno?: { id: string; nombres: string; apellidos: string; archivado: boolean } | null;
+  alumno?: {
+    id: string;
+    nombres: string;
+    apellidos: string;
+    archivado: boolean;
+    fecha_nacimiento: string | null;
+  } | null;
+}
+
+export interface GrupoActualAlumno {
+  alumno_id: string;
+  grupo_gestion_id: string;
+  grupo: {
+    id: string;
+    nombre_snapshot: string;
+    hora_snapshot: string | null;
+    sucursal_id: string | null;
+  } | null;
+}
+
+export interface AlumnoActivoEscuela {
+  id: string;
+  nombres: string;
+  apellidos: string;
+  fecha_nacimiento: string | null;
 }
 
 export interface EntrenadorGrupo {
@@ -107,10 +131,40 @@ export const getGruposGestion = async (gestionId: string): Promise<GrupoGestion[
 export const getAlumnosGruposGestion = async (gestionId: string): Promise<AlumnoGrupo[]> => {
   const { data, error } = await supabase
     .from('alumnos_grupos')
-    .select('*, alumno:alumnos(id, nombres, apellidos, archivado)')
+    .select('*, alumno:alumnos(id, nombres, apellidos, archivado, fecha_nacimiento)')
     .eq('gestion_id', gestionId);
   if (error) throw error;
   return (data || []) as AlumnoGrupo[];
+};
+
+// Obtiene el grupo vigente de cada alumno en la gestión activa para mostrar su origen.
+export const getGrupoActualAlumnos = async (gestionActivaId: string): Promise<GrupoActualAlumno[]> => {
+  const { data, error } = await supabase
+    .from('alumnos_grupos')
+    .select('alumno_id, grupo_gestion_id, grupo:grupos_gestion(id, nombre_snapshot, hora_snapshot, sucursal_id)')
+    .eq('gestion_id', gestionActivaId)
+    .eq('estado', 'activa');
+  if (error) throw error;
+  return (data || []).map(row => {
+    const grupoRaw = (row as { grupo?: unknown }).grupo;
+    const grupo = Array.isArray(grupoRaw) ? grupoRaw[0] ?? null : grupoRaw ?? null;
+    return {
+      alumno_id: row.alumno_id as string,
+      grupo_gestion_id: row.grupo_gestion_id as string,
+      grupo: grupo as GrupoActualAlumno['grupo'],
+    };
+  });
+};
+
+// Obtiene alumnos no archivados de la escuela para detectar ingresos posteriores a la preparación.
+export const getAlumnosActivosEscuela = async (escuelaId: string): Promise<AlumnoActivoEscuela[]> => {
+  const { data, error } = await supabase
+    .from('alumnos')
+    .select('id, nombres, apellidos, fecha_nacimiento')
+    .eq('escuela_id', escuelaId)
+    .not('archivado', 'is', true);
+  if (error) throw error;
+  return (data || []) as AlumnoActivoEscuela[];
 };
 
 export const getEntrenadoresGruposGestion = async (gestionId: string): Promise<EntrenadorGrupo[]> => {
