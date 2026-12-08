@@ -271,3 +271,38 @@ export const marcarGrupoMigracionRevisado = async (
   });
   if (error) throw error;
 };
+
+export interface NuevoGrupoPlanificacionPayload {
+  nombre: string;
+  sucursal_id: string | null;
+  horario_id: string | null;
+  entrenador_id: string | null;
+}
+
+// Agrega un grupo únicamente al borrador de la gestión en planificación.
+export const crearGrupoPlanificacion = async (
+  gestionId: string,
+  payload: NuevoGrupoPlanificacionPayload,
+): Promise<GrupoGestion> => {
+  const { data, error } = await supabase.rpc('rpc_crear_grupo_planificacion', {
+    p_gestion_id: gestionId,
+    p_nombre: payload.nombre.trim(),
+    p_sucursal_id: payload.sucursal_id || null,
+    p_horario_id: payload.horario_id || null,
+    p_entrenador_id: payload.entrenador_id || null,
+  });
+  if (error) throw error;
+  return data as GrupoGestion;
+};
+
+// Quita un grupo vacío del borrador de la gestión en planificación.
+export const eliminarGrupoPlanificacion = async (
+  gestionId: string,
+  grupoGestionId: string,
+): Promise<void> => {
+  const { error } = await supabase.rpc('rpc_eliminar_grupo_planificacion', {
+    p_gestion_id: gestionId,
+    p_grupo_gestion_id: grupoGestionId,
+  });
+  if (error) throw error;
+};

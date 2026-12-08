@@ -5,21 +5,26 @@ import {
   CheckCircle,
   ChevronLeft,
   Lock,
+  Plus,
   RefreshCw,
   Save,
   ShieldAlert,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthSaaSport } from '../../lib/authHelper';
 import { usePlanEscuela } from '../../hooks/usePlanEscuela';
 import { obtenerCapacidadesPlan } from '../../lib/capacidadesPlan';
+import { getAllHorarios, type Horario } from '../../services/maestros';
 import { getUsuarios, puedeSerTitular } from '../../services/usuarios';
 import type { Usuario } from '../../services/usuarios';
 import { getSucursales } from '../../services/sucursales';
 import {
   activarGestion,
+  crearGrupoPlanificacion,
   crearGestionSiguiente,
+  eliminarGrupoPlanificacion,
   getAlumnosActivosEscuela,
   getAlumnosGruposGestion,
   getEntrenadoresGruposGestion,
@@ -35,7 +40,9 @@ import {
   type GestionDeportiva,
   type GrupoActualAlumno,
   type GrupoGestion,
+  type NuevoGrupoPlanificacionPayload,
 } from '../../services/gestionesDeportivas';
+import FormularioGrupoPlanificacion from './gestion/FormularioGrupoPlanificacion';
 import PanelGruposMigracion from './gestion/PanelGruposMigracion';
 import TablaMigracionGrupo from './gestion/TablaMigracionGrupo';
 import { CLAVE_SIN_GRUPO_ACTUAL, useMigracionGestion } from './gestion/useMigracionGestion';
@@ -56,10 +63,14 @@ const GestionAnual: React.FC = () => {
   const [alumnosActivos, setAlumnosActivos] = useState<AlumnoActivoEscuela[]>([]);
   const [gruposRevisados, setGruposRevisados] = useState<Set<string>>(new Set());
   const [entrenadores, setEntrenadores] = useState<Usuario[]>([]);
+  const [horarios, setHorarios] = useState<Horario[]>([]);
   const [sucursales, setSucursales] = useState<Array<{ id: string; nombre: string }>>([]);
   const [gestionId, setGestionId] = useState('');
   const [sucursalFiltro, setSucursalFiltro] = useState('');
   const [cambiosProfesores, setCambiosProfesores] = useState(false);
+  const [mostrarFormNuevoGrupo, setMostrarFormNuevoGrupo] = useState(false);
+  const [creandoGrupo, setCreandoGrupo] = useState(false);
+  const [eliminandoGrupoId, setEliminandoGrupoId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [marcandoRevision, setMarcandoRevision] = useState(false);
@@ -149,16 +160,18 @@ const GestionAnual: React.FC = () => {
     if (!escuelaId || !perfil) return;
     setLoading(true);
     try {
-      const [gestionData, usuariosData, sucursalesData, alumnosActivosData] = await Promise.all([
+      const [gestionData, usuariosData, sucursalesData, alumnosActivosData, horariosData] = await Promise.all([
         getGestionesDeportivas(escuelaId),
         getUsuarios(escuelaId, perfil),
         getSucursales(escuelaId),
         getAlumnosActivosEscuela(escuelaId),
+        getAllHorarios(escuelaId),
       ]);
       setGestiones(gestionData);
       setEntrenadores(usuariosData);
       setSucursales(sucursalesData.map(item => ({ id: item.id, nombre: item.nombre })));
       setAlumnosActivos(alumnosActivosData);
+      setHorarios(horariosData);
 
       const activa = gestionData.find(item => item.estado === 'activa') || null;
       const seleccion = gestionId && gestionData.some(item => item.id === gestionId)
@@ -204,6 +217,7 @@ const GestionAnual: React.FC = () => {
     setGestionId(id);
     setMessage(null);
     setCambiosProfesores(false);
+    setMostrarFormNuevoGrupo(false);
     limpiarEdiciones();
     if (!id) {
       setGrupos([]);
@@ -284,6 +298,53 @@ const GestionAnual: React.FC = () => {
       setMessage({ type: 'error', text: mensajeError(error, 'No se pudo guardar la planificación.') });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const manejarCrearGrupo = async (payload: NuevoGrupoPlanificacionPayload) => {
+    if (!gestion || gestion.estado !== 'planificacion') return;
+    setCreandoGrupo(true);
+    setMessage(null);
+    try {
+      await crearGrupoPlanificacion(gestion.id, payload);
+      setMostrarFormNuevoGrupo(false);
+      setMessage({
+        type: 'success',
+        text: `Grupo "${payload.nombre}" agregado al borrador ${gestion.anio}.`,
+      });
+      await cargar();
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: mensajeError(error, 'No se pudo agregar el grupo al borrador.'),
+      });
+    } finally {
+      setCreandoGrupo(false);
+    }
+  };
+
+  const manejarEliminarGrupo = async (grupo: GrupoGestion) => {
+    if (!gestion || gestion.estado !== 'planificacion') return;
+    const confirmado = window.confirm(
+      `¿Quitar el grupo "${grupo.nombre_snapshot}" del borrador ${gestion.anio}? Solo se eliminará de la planificación futura.`,
+    );
+    if (!confirmado) return;
+    setEliminandoGrupoId(grupo.id);
+    setMessage(null);
+    try {
+      await eliminarGrupoPlanificacion(gestion.id, grupo.id);
+      setMessage({
+        type: 'success',
+        text: `Grupo "${grupo.nombre_snapshot}" quitado del borrador ${gestion.anio}.`,
+      });
+      await cargar();
+    } catch (error: unknown) {
+      setMessage({
+        type: 'error',
+        text: mensajeError(error, 'No se pudo quitar el grupo del borrador.'),
+      });
+    } finally {
+      setEliminandoGrupoId(null);
     }
   };
 
@@ -508,6 +569,36 @@ const GestionAnual: React.FC = () => {
             overflow: 'hidden',
           }}
         >
+          {gestion.estado === 'planificacion' && (
+            <div className="migracion-grupos-card-header">
+              <div>
+                <h2>Grupos de la gestión {gestion.anio}</h2>
+                <p>Creá categorías nuevas o ajustá horarios y profesores solo para el próximo ciclo.</p>
+              </div>
+              <button
+                type="button"
+                className="btn-nueva-cuenta"
+                onClick={() => setMostrarFormNuevoGrupo(prev => !prev)}
+                disabled={saving || creandoGrupo}
+              >
+                <Plus size={16} /> {mostrarFormNuevoGrupo ? 'Ocultar formulario' : 'Nuevo grupo'}
+              </button>
+            </div>
+          )}
+
+          {gestion.estado === 'planificacion' && mostrarFormNuevoGrupo && (
+            <FormularioGrupoPlanificacion
+              anio={gestion.anio}
+              sucursales={sucursales}
+              horarios={horarios}
+              entrenadores={entrenadores}
+              permiteProfesorTitular={permiteProfesorTitular}
+              enviando={creandoGrupo}
+              onCrear={manejarCrearGrupo}
+              onCancelar={() => setMostrarFormNuevoGrupo(false)}
+            />
+          )}
+
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)' }}>
@@ -518,11 +609,28 @@ const GestionAnual: React.FC = () => {
                   <th style={{ padding: '1rem' }}>Alumnos {gestion.anio}</th>
                 )}
                 {permiteProfesorTitular && <th style={{ padding: '1rem' }}>Profesor principal</th>}
+                {gestion.estado === 'planificacion' && (
+                  <th style={{ padding: '1rem', width: '76px', textAlign: 'right' }}>Acción</th>
+                )}
               </tr>
             </thead>
             <tbody>
               {grupos.map(group => {
                 const cantidadDestino = conteoPorGrupoDestino.get(group.id) || 0;
+                const deshabilitarQuitar =
+                  saving ||
+                  eliminandoGrupoId !== null ||
+                  cantidadDestino > 0 ||
+                  grupos.length <= 1 ||
+                  hayCambiosSinGuardar;
+                const motivoQuitar = hayCambiosSinGuardar
+                  ? 'Guardá los cambios antes de quitar un grupo'
+                  : cantidadDestino > 0
+                    ? 'Reubicá los alumnos asignados antes de quitar este grupo'
+                    : grupos.length <= 1
+                      ? 'Debe quedar al menos un grupo en la gestión'
+                      : 'Quitar grupo del borrador';
+
                 return (
                   <tr key={group.id} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td style={{ padding: '0.85rem 1rem', fontWeight: 600 }}>{group.nombre_snapshot}</td>
@@ -589,6 +697,20 @@ const GestionAnual: React.FC = () => {
                             {entrenadores.find(user => user.id === assignmentByGroup.get(group.id))?.nombres || 'Sin asignar'}
                           </span>
                         )}
+                      </td>
+                    )}
+                    {gestion.estado === 'planificacion' && (
+                      <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
+                        <button
+                          type="button"
+                          className="migracion-btn-quitar-grupo"
+                          onClick={() => void manejarEliminarGrupo(group)}
+                          disabled={deshabilitarQuitar}
+                          title={motivoQuitar}
+                          aria-label={`Quitar grupo ${group.nombre_snapshot} del borrador`}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </td>
                     )}
                   </tr>
